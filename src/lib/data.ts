@@ -1,7 +1,7 @@
 "use client";
 
 import { sb, uid } from "./supabase";
-import type { CalEvent, Entry, FileRow, Invite, Issue, Profile, Project, Teammate } from "./types";
+import type { CalEvent, Entry, FileRow, Invite, Issue, Notice, Profile, Project, Teammate } from "./types";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -125,10 +125,16 @@ export async function inviteInfo(token: string): Promise<{ email: string; full_n
 }
 
 // ---------------------------------------------------------------- files
-type Owner = { entry_id: string } | { issue_id: string };
+export type Owner = { entry_id: string } | { issue_id: string } | { notice_id: string };
+
+export function ownerKey(o: Owner): [string, string] {
+  if ("entry_id" in o) return ["entry_id", o.entry_id];
+  if ("issue_id" in o) return ["issue_id", o.issue_id];
+  return ["notice_id", o.notice_id];
+}
 
 export async function listFiles(owner: Owner): Promise<FileRow[]> {
-  const [col, val] = "entry_id" in owner ? ["entry_id", owner.entry_id] : ["issue_id", owner.issue_id];
+  const [col, val] = ownerKey(owner);
   return check(await sb().from("files").select("*").eq(col, val).order("created_at")) as FileRow[];
 }
 
@@ -219,6 +225,50 @@ export async function deleteEvent(id: string): Promise<void> {
 
 export async function teamDirectory(): Promise<Teammate[]> {
   return check(await sb().rpc("team_directory")) as Teammate[];
+}
+
+// ---------------------------------------------------------------- notices
+export async function listNotices(): Promise<Notice[]> {
+  return check(
+    await sb().from("notices").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(200),
+  ) as Notice[];
+}
+
+export async function myReadNoticeIds(): Promise<Set<string>> {
+  const id = await uid();
+  const rows = check(await sb().from("notice_reads").select("notice_id").eq("user_id", id)) as { notice_id: string }[];
+  return new Set(rows.map((r) => r.notice_id));
+}
+
+/** Admin: who has read which notice. */
+export async function allNoticeReads(): Promise<{ notice_id: string; user_id: string; read_at: string }[]> {
+  return check(await sb().from("notice_reads").select("notice_id,user_id,read_at")) as { notice_id: string; user_id: string; read_at: string }[];
+}
+
+export async function markNoticesRead(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const user_id = await uid();
+  check(await sb().from("notice_reads").upsert(ids.map((notice_id) => ({ notice_id, user_id })), { ignoreDuplicates: true }));
+}
+
+export async function unreadNoticeCount(): Promise<number> {
+  const [all, read] = await Promise.all([sb().from("notices").select("id"), myReadNoticeIds()]);
+  if (all.error) return 0;
+  return (all.data as { id: string }[]).filter((n) => !read.has(n.id)).length;
+}
+
+export async function createNotice(n: Pick<Notice, "title" | "body" | "pinned">): Promise<Notice> {
+  return (check(await sb().from("notices").insert(n).select("*")) as Notice[])[0];
+}
+
+export async function saveNotice(id: string, n: Partial<Pick<Notice, "title" | "body" | "pinned">>): Promise<void> {
+  check(await sb().from("notices").update(n).eq("id", id));
+}
+
+export async function deleteNotice(id: string): Promise<void> {
+  const files = (check(await sb().from("files").select("path").eq("notice_id", id)) ?? []) as { path: string }[];
+  if (files.length) await sb().storage.from("files").remove(files.map((f) => f.path));
+  check(await sb().from("notices").delete().eq("id", id));
 }
 
 // ---------------------------------------------------------------- export

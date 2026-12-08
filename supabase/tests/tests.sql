@@ -182,6 +182,36 @@ select t.act('boss'); set role authenticated;
 select t.yes('admin edits event', format($$with u as (update public.events set venue='Field B' where id='%s' returning 1) select count(*)::text from u$$, t.id('ev1')), '1');
 reset role;
 
+-- notices
+select t.act('boss'); set role authenticated;
+select t.yes('admin posts notice', $$with n as (insert into public.notices(title, body) values ('Tomorrow','Bring batteries') returning id) select count(*)::text from n$$, '1');
+reset role;
+insert into t.ids select 'n1', id from public.notices where title='Tomorrow';
+select t.act('boss'); set role authenticated;
+select t.yes('admin attaches photo to notice', format($$with o as (insert into storage.objects(bucket_id, name) values ('files','%1$s/2026/plan.jpg') returning 1), f as (insert into public.files(notice_id, path, name) values ('%2$s','%1$s/2026/plan.jpg','plan.jpg') returning 1) select (select count(*) from o)+(select count(*) from f)||''$$, t.id('boss'), t.id('n1')), '2');
+reset role;
+select t.act('alice'); set role authenticated;
+select t.yes('member reads notice', $$select count(*)::text from public.notices$$, '1');
+select t.yes('member sees notice file row', $$select count(*)::text from public.files where notice_id is not null$$, '1');
+select t.yes('member can open notice photo', $$select count(*)::text from storage.objects where name like '%/plan.jpg'$$, '1');
+select t.no('member cannot post notice', $$insert into public.notices(title) values ('x')$$);
+select t.yes('member cannot edit notice (0 rows)', $$with u as (update public.notices set body='x' returning 1) select count(*)::text from u$$, '0');
+select t.yes('member cannot delete notice (0 rows)', $$with u as (delete from public.notices returning 1) select count(*)::text from u$$, '0');
+select t.no('member cannot attach to notice', format($$insert into public.files(notice_id, path, name) values ('%s','%s/2026/x.jpg','x')$$, t.id('n1'), t.id('alice')));
+select t.yes('member marks read', format($$with r as (insert into public.notice_reads(notice_id) values ('%s') returning 1) select count(*)::text from r$$, t.id('n1')), '1');
+select t.no('member cannot mark read for bob', format($$insert into public.notice_reads(notice_id, user_id) values ('%s','%s')$$, t.id('n1'), t.id('bob')));
+reset role;
+select t.act('bob'); set role authenticated;
+select t.yes('bob cannot see alice read receipt', $$select count(*)::text from public.notice_reads$$, '0');
+select t.yes('bob still cannot open alice entry photo', $$select count(*)::text from storage.objects where name like '%/a.jpg'$$, '0');
+reset role;
+select t.act('boss'); set role authenticated;
+select t.yes('admin sees read receipts', $$select count(*)::text from public.notice_reads$$, '1');
+reset role;
+select t.act('alice','aal1'); set role authenticated;
+select t.yes('aal1 sees no notices', $$select count(*)::text from public.notices$$, '0');
+reset role;
+
 select '';
 select (case when pass then 'PASS ' else 'FAIL ' end) || label || '  — ' || left(detail, 90) from t.results order by n;
 select '';

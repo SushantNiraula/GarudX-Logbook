@@ -5,9 +5,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import AuthGate, { useProfile } from "./AuthGate";
 import { subscribeSaving } from "@/lib/saving";
+import { unreadNoticeCount } from "@/lib/data";
 import { personName } from "@/lib/types";
 
 const MEMBER_NAV = [
+  { href: "/notices", label: "Notices", match: ["/notices"] },
   { href: "/today", label: "My day", match: ["/today", "/day"] },
   { href: "/history", label: "My log", match: ["/history"] },
   { href: "/calendar", label: "Calendar", match: ["/calendar"] },
@@ -32,6 +34,19 @@ function Nav({ children }: { children: ReactNode }) {
   const path = usePathname();
   const me = useProfile();
   const items = me.role === "admin" ? [...ADMIN_NAV, ...MEMBER_NAV] : MEMBER_NAV;
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const load = () => unreadNoticeCount().then((n) => live && setUnread(n), () => {});
+    load();
+    window.addEventListener("notices-read", load);
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.removeEventListener("notices-read", load);
+      window.removeEventListener("focus", load);
+    };
+  }, [path]);
   return (
     <>
       <header className="sticky top-0 z-20 bg-bg/90 backdrop-blur border-b border-line print:hidden">
@@ -45,6 +60,9 @@ function Nav({ children }: { children: ReactNode }) {
               return (
                 <Link key={n.href} href={n.href} className={`navlink ${on ? "navlink-on" : ""}`}>
                   {n.label}
+                  {n.href === "/notices" && unread > 0 && (
+                    <span className="ml-1 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-accent text-white text-[11px] font-bold">{unread}</span>
+                  )}
                 </Link>
               );
             })}

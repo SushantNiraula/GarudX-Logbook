@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import EntryCard from "@/components/EntryCard";
 import { Loading, useLoad } from "@/components/ui";
-import { createEntry, listEvents, listProjects, myEntries } from "@/lib/data";
+import { createEntry, listEvents, listProjects, myEntries, unreadNoticeCount } from "@/lib/data";
 import { useProfile } from "@/components/AuthGate";
 import { bsLabel } from "@/lib/bs";
 import { addDays, isValidDate, pretty, today } from "@/lib/dates";
@@ -19,21 +19,21 @@ export default function DayPage({ params }: { params: Promise<{ date: string }> 
   const res = useLoad(
     async () => {
       if (!ok) return null;
-      const [projects, entries, prev, events] = await Promise.all([
-        listProjects(), myEntries(date, date), myEntries(addDays(date, -7), addDays(date, -1)), listEvents(date, addDays(date, 6)),
+      const [projects, entries, prev, events, unread] = await Promise.all([
+        listProjects(), myEntries(date, date), myEntries(addDays(date, -7), addDays(date, -1)), listEvents(date, addDays(date, 6)), unreadNoticeCount(),
       ]);
-      return { projects, entries, prev, events };
+      return { projects, entries, prev, events, unread };
     },
     [date],
   );
 
   if (!ok) return <Loading error="Bad date in the address." />;
   if (!res.data) return <Loading error={res.error} />;
-  return <Day key={date} date={date} projects={res.data.projects} initial={res.data.entries} prev={res.data.prev} events={res.data.events} go={(d) => router.push(`/day/${d}`)} />;
+  return <Day key={date} date={date} projects={res.data.projects} initial={res.data.entries} prev={res.data.prev} events={res.data.events} unread={res.data.unread} go={(d) => router.push(`/day/${d}`)} />;
 }
 
-function Day({ date, projects, initial, prev, events, go }: {
-  date: string; projects: Project[]; initial: Entry[]; prev: Entry[]; events: CalEvent[]; go: (d: string) => void;
+function Day({ date, projects, initial, prev, events, unread, go }: {
+  date: string; projects: Project[]; initial: Entry[]; prev: Entry[]; events: CalEvent[]; unread: number; go: (d: string) => void;
 }) {
   const me = useProfile();
   const mine = events.filter((e) => eventNeeds(e, me.id));
@@ -73,6 +73,14 @@ function Day({ date, projects, initial, prev, events, go }: {
         <input type="date" className="field !w-auto" value={date} onChange={(e) => e.target.value && go(e.target.value)} />
         <button className="btn-ghost" onClick={() => go(addDays(date, 1))} aria-label="Next day">→</button>
       </header>
+
+      {unread > 0 && (
+        <Link href="/notices" className="card p-3 flex items-center gap-2 border-accent hover:bg-accent-soft">
+          <span className="h-2.5 w-2.5 rounded-full bg-accent" />
+          <span className="font-semibold">{unread} new {unread === 1 ? "notice" : "notices"} from the admins</span>
+          <span className="ml-auto text-accent">Read →</span>
+        </Link>
+      )}
 
       {mine.length > 0 && (
         <Link href="/calendar" className="card p-3 block space-y-1 hover:border-accent">

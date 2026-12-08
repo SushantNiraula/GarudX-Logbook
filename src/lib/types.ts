@@ -73,6 +73,7 @@ export interface FileRow {
   user_id: string;
   entry_id: string | null;
   issue_id: string | null;
+  notice_id: string | null;
   path: string;
   name: string;
   mime: string;
@@ -152,4 +153,14 @@ export function eventOn(e: CalEvent, date: string): boolean {
 export function timeLabel(e: CalEvent): string {
   if (!e.start_time) return "All day";
   return e.start_time.slice(0, 5) + (e.end_time ? `–${e.end_time.slice(0, 5)}` : "");
+}
+
+export interface Notice {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  posted_by: string | null;
+  created_at: string;
+  updated_at: string;
 }

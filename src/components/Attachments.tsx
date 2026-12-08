@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { deleteFile, listFiles, signedUrls, uploadFile } from "@/lib/data";
+import { deleteFile, listFiles, ownerKey, signedUrls, uploadFile, type Owner } from "@/lib/data";
 import { tracked } from "@/lib/saving";
 import type { FileRow } from "@/lib/types";
 
-type Owner = { entry_id: string } | { issue_id: string };
-
-/** Photos, PDFs and logs attached to an entry or an issue. */
-export default function Attachments({ owner, canEdit = true }: { owner: Owner; canEdit?: boolean }) {
-  const key = "entry_id" in owner ? owner.entry_id : owner.issue_id;
+/** Photos, PDFs and logs attached to an entry, an issue or a notice. `large` shows images full width (notices). */
+export default function Attachments({ owner, canEdit = true, large = false }: { owner: Owner; canEdit?: boolean; large?: boolean }) {
+  const key = ownerKey(owner).join(":");
   const [files, setFiles] = useState<FileRow[] | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
@@ -18,8 +16,7 @@ export default function Attachments({ owner, canEdit = true }: { owner: Owner; c
 
   useEffect(() => {
     let live = true;
-    const o: Owner = "entry_id" in owner ? { entry_id: owner.entry_id } : { issue_id: owner.issue_id };
-    listFiles(o)
+    listFiles(owner)
       .then(async (f) => {
         if (!live) return;
         setFiles(f);
@@ -65,7 +62,26 @@ export default function Attachments({ owner, canEdit = true }: { owner: Owner; c
 
   return (
     <div className="space-y-2">
-      {!!files?.length && (
+      {large && !!files?.length && (
+        <div className="space-y-2">
+          {files.filter((f) => f.mime.startsWith("image/")).map((f) => (
+            <div key={f.id} className="relative">
+              <a href={urls[f.path]} target="_blank" rel="noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={urls[f.path]} alt={f.name} className="w-full max-h-[70vh] object-contain rounded-lg border border-line bg-paper" />
+              </a>
+              {canEdit && <button type="button" onClick={() => remove(f)} className="absolute top-2 right-2 btn-ghost !py-1 text-xs">Remove</button>}
+            </div>
+          ))}
+          {files.filter((f) => !f.mime.startsWith("image/")).map((f) => (
+            <div key={f.id} className="flex items-center gap-2 rounded-lg border border-line p-2.5">
+              <a href={urls[f.path]} target="_blank" rel="noreferrer" className="link flex-1 truncate">📄 {f.name}</a>
+              {canEdit && <button type="button" onClick={() => remove(f)} className="text-xs text-red-600">Remove</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {!large && !!files?.length && (
         <div className="flex flex-wrap gap-2">
           {files.map((f) => (
             <div key={f.id} className="relative group">
