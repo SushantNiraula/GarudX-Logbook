@@ -4,36 +4,43 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import EntryCard from "@/components/EntryCard";
+import NewReplies from "@/components/NewReplies";
+import TaskRow from "@/components/TaskRow";
 import { Loading, useLoad } from "@/components/ui";
-import { createEntry, listEvents, listProjects, myEntries, unreadNoticeCount } from "@/lib/data";
+import { createEntry, listComments, listEvents, listProjects, listTasks, myEntries, unreadNoticeCount } from "@/lib/data";
 import { useProfile } from "@/components/AuthGate";
 import { bsLabel } from "@/lib/bs";
 import { addDays, isValidDate, pretty, today } from "@/lib/dates";
 import { tracked } from "@/lib/saving";
-import { categoryColor, eventNeeds, timeLabel, type CalEvent, type Entry, type Project } from "@/lib/types";
+import { categoryColor, eventNeeds, timeLabel, type CalEvent, type Comment, type Entry, type Project, type Task } from "@/lib/types";
 
 export default function DayPage({ params }: { params: Promise<{ date: string }> }) {
   const { date } = use(params);
   const router = useRouter();
+  const me = useProfile();
   const ok = isValidDate(date);
   const res = useLoad(
     async () => {
       if (!ok) return null;
-      const [projects, entries, prev, events, unread] = await Promise.all([
+      const [projects, entries, prev, events, unread, tasks] = await Promise.all([
         listProjects(), myEntries(date, date), myEntries(addDays(date, -7), addDays(date, -1)), listEvents(date, addDays(date, 6)), unreadNoticeCount(),
+        listTasks({ open: true, assignee: me.id }),
       ]);
-      return { projects, entries, prev, events, unread };
+      const comments = await listComments(entries.map((e) => e.id));
+      return { projects, entries, prev, events, unread, tasks, comments };
     },
     [date],
   );
 
   if (!ok) return <Loading error="Bad date in the address." />;
   if (!res.data) return <Loading error={res.error} />;
-  return <Day key={date} date={date} projects={res.data.projects} initial={res.data.entries} prev={res.data.prev} events={res.data.events} unread={res.data.unread} go={(d) => router.push(`/day/${d}`)} />;
+  return <Day key={date} date={date} projects={res.data.projects} initial={res.data.entries} prev={res.data.prev} events={res.data.events} unread={res.data.unread}
+    tasks={res.data.tasks} comments={res.data.comments} reload={res.reload} go={(d) => router.push(`/day/${d}`)} />;
 }
 
-function Day({ date, projects, initial, prev, events, unread, go }: {
-  date: string; projects: Project[]; initial: Entry[]; prev: Entry[]; events: CalEvent[]; unread: number; go: (d: string) => void;
+function Day({ date, projects, initial, prev, events, unread, tasks, comments, reload, go }: {
+  date: string; projects: Project[]; initial: Entry[]; prev: Entry[]; events: CalEvent[]; unread: number;
+  tasks: Task[]; comments: Comment[]; reload: () => void; go: (d: string) => void;
 }) {
   const me = useProfile();
   const mine = events.filter((e) => eventNeeds(e, me.id));
@@ -49,7 +56,7 @@ function Day({ date, projects, initial, prev, events, unread, go }: {
   const seen = new Set(entries.map((e) => `${e.project_id}|${e.task.trim().toLowerCase()}`));
   for (const e of [...prev].reverse()) {
     const k = `${e.project_id}|${e.task.trim().toLowerCase()}`;
-    if (e.status !== "done" && e.task && !seen.has(k)) {
+    if (e.status !== "done" && e.task && !seen.has(k) && !(e.task_id && tasks.some((t) => t.id === e.task_id))) {
       seen.add(k);
       carry.push(e);
     }
@@ -73,6 +80,18 @@ function Day({ date, projects, initial, prev, events, unread, go }: {
         <input type="date" className="field !w-auto" value={date} onChange={(e) => e.target.value && go(e.target.value)} />
         <button className="btn-ghost" onClick={() => go(addDays(date, 1))} aria-label="Next day">→</button>
       </header>
+
+      <NewReplies />
+
+      {tasks.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-baseline">
+            <h2 className="h2">Your tasks</h2>
+            <Link href="/tasks" className="link text-sm ml-auto">All tasks →</Link>
+          </div>
+          {tasks.map((t) => <TaskRow key={t.id} task={t} compact onChange={reload} />)}
+        </section>
+      )}
 
       {unread > 0 && (
         <Link href="/notices" className="card p-3 flex items-center gap-2 border-accent hover:bg-accent-soft">
@@ -103,7 +122,8 @@ function Day({ date, projects, initial, prev, events, unread, go }: {
       </div>
 
       {entries.map((e) => (
-        <EntryCard key={e.id} entry={e} projects={projects}
+        <EntryCard key={e.id} entry={e} projects={projects} comments={comments.filter((c) => c.entry_id === e.id)}
+          taskTitle={e.task_id ? (tasks.find((t) => t.id === e.task_id)?.title ?? "assigned task") : undefined}
           onChange={(n) => setEntries((x) => x.map((y) => (y.id === n.id ? { ...y, ...n } : y)))}
           onDelete={(id) => setEntries((x) => x.filter((y) => y.id !== id))} />
       ))}

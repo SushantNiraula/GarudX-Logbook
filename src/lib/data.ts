@@ -1,7 +1,7 @@
 "use client";
 
 import { sb, uid } from "./supabase";
-import type { CalEvent, Entry, FileRow, Invite, Issue, Notice, Profile, Project, Teammate } from "./types";
+import type { CalEvent, Comment, Entry, FileRow, Invite, Issue, Notice, Profile, Project, Task, Teammate } from "./types";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -227,6 +227,18 @@ export async function teamDirectory(): Promise<Teammate[]> {
   return check(await sb().rpc("team_directory")) as Teammate[];
 }
 
+let namesCache: Promise<Record<string, string>> | null = null;
+/** id → name for active teammates, fetched once per page load. */
+export function teamNames(): Promise<Record<string, string>> {
+  if (!namesCache) {
+    namesCache = teamDirectory().then(
+      (t) => Object.fromEntries(t.map((x) => [x.id, x.full_name])),
+      (e) => { namesCache = null; throw e; },
+    );
+  }
+  return namesCache;
+}
+
 // ---------------------------------------------------------------- notices
 export async function listNotices(): Promise<Notice[]> {
   return check(
@@ -269,6 +281,61 @@ export async function deleteNotice(id: string): Promise<void> {
   const files = (check(await sb().from("files").select("path").eq("notice_id", id)) ?? []) as { path: string }[];
   if (files.length) await sb().storage.from("files").remove(files.map((f) => f.path));
   check(await sb().from("notices").delete().eq("id", id));
+}
+
+// ---------------------------------------------------------------- tasks
+const TASK_COLS = "*, projects(name, color)";
+
+/** Members get their own tasks (RLS); admins get everyone's. */
+export async function listTasks(opts: { open?: boolean; assignee?: string } = {}): Promise<Task[]> {
+  let q = sb().from("tasks").select(TASK_COLS);
+  if (opts.open) q = q.in("status", ["open", "in_progress"]);
+  if (opts.assignee) q = q.eq("assignee_id", opts.assignee);
+  return check(await q.order("due_date", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false }).limit(500)) as Task[];
+}
+
+export async function createTask(t: Pick<Task, "title" | "details" | "project_id" | "assignee_id" | "due_date">): Promise<void> {
+  check(await sb().from("tasks").insert(t));
+}
+
+export async function saveTask(id: string, patch: Partial<Task>): Promise<void> {
+  const clean = { ...patch } as Record<string, unknown>;
+  delete clean.projects;
+  check(await sb().from("tasks").update(clean).eq("id", id));
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  check(await sb().from("tasks").delete().eq("id", id));
+}
+
+// ---------------------------------------------------------------- replies
+export async function listComments(entryIds: string[]): Promise<Comment[]> {
+  if (!entryIds.length) return [];
+  return check(await sb().from("entry_comments").select("*").in("entry_id", entryIds).order("created_at")) as Comment[];
+}
+
+export async function addComment(entry_id: string, body: string): Promise<Comment> {
+  return (check(await sb().from("entry_comments").insert({ entry_id, body }).select("*")) as Comment[])[0];
+}
+
+export async function deleteComment(id: string): Promise<void> {
+  check(await sb().from("entry_comments").delete().eq("id", id));
+}
+
+/** Replies by other people since I last cleared the card, with the entry they belong to. */
+export async function newReplies(seenAt: string): Promise<(Comment & { entries: { date: string; task: string; user_id: string } | null })[]> {
+  const me = await uid();
+  return check(
+    await sb().from("entry_comments").select("*, entries(date, task, user_id)").neq("author_id", me).gt("created_at", seenAt)
+      .order("created_at", { ascending: false }).limit(30),
+  ) as (Comment & { entries: { date: string; task: string; user_id: string } | null })[];
+}
+
+export async function markRepliesSeen(): Promise<string> {
+  const me = await uid();
+  const now = new Date().toISOString();
+  check(await sb().from("profiles").update({ replies_seen_at: now }).eq("id", me));
+  return now;
 }
 
 // ---------------------------------------------------------------- export

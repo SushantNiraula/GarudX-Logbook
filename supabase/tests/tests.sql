@@ -212,6 +212,49 @@ select t.act('alice','aal1'); set role authenticated;
 select t.yes('aal1 sees no notices', $$select count(*)::text from public.notices$$, '0');
 reset role;
 
+-- tasks
+select t.act('boss'); set role authenticated;
+select t.yes('admin assigns task to alice', format($$with k as (insert into public.tasks(title, assignee_id, project_id, due_date) values ('Charge packs','%s','%s','2026-12-10') returning id) select count(*)::text from k$$, t.id('alice'), t.id('p1')), '1');
+select t.yes('admin assigns task to bob', format($$with k as (insert into public.tasks(title, assignee_id) values ('Bob job','%s') returning id) select count(*)::text from k$$, t.id('bob')), '1');
+reset role;
+insert into t.ids select 'k1', id from public.tasks where title='Charge packs';
+insert into t.ids select 'k2', id from public.tasks where title='Bob job';
+select t.act('alice'); set role authenticated;
+select t.yes('alice sees only her task', $$select count(*)::text from public.tasks$$, '1');
+select t.no('alice cannot create task', format($$insert into public.tasks(title, assignee_id) values ('x','%s')$$, t.id('alice')));
+select t.yes('alice starts her task', format($$with u as (update public.tasks set status='in_progress' where id='%s' returning 1) select count(*)::text from u$$, t.id('k1')), '1');
+select t.no('alice cannot change due date', format($$update public.tasks set due_date='2027-01-01' where id='%s'$$, t.id('k1')));
+select t.no('alice cannot reassign', format($$update public.tasks set assignee_id='%s' where id='%s'$$, t.id('bob'), t.id('k1')));
+select t.no('alice cannot cancel', format($$update public.tasks set status='cancelled' where id='%s'$$, t.id('k1')));
+select t.yes('alice cannot touch bob task (0 rows)', format($$with u as (update public.tasks set status='done' where id='%s' returning 1) select count(*)::text from u$$, t.id('k2')), '0');
+select t.yes('alice logs work on her task', format($$with e as (insert into public.entries(date, task, task_id) values ('2026-12-09','Charge packs','%s') returning 1) select count(*)::text from e$$, t.id('k1')), '1');
+select t.no('alice cannot log on bob task', format($$insert into public.entries(date, task, task_id) values ('2026-12-09','x','%s')$$, t.id('k2')));
+select t.yes('alice finishes task, done_at set', format($$with u as (update public.tasks set status='done' where id='%s' returning done_at) select (done_at is not null)::text from u$$, t.id('k1')), 'true');
+select t.yes('alice cannot delete task (0 rows)', $$with u as (delete from public.tasks returning 1) select count(*)::text from u$$, '0');
+reset role;
+select t.act('boss'); set role authenticated;
+select t.yes('admin sees all tasks', $$select count(*)::text from public.tasks$$, '2');
+reset role;
+
+-- replies
+select t.act('boss'); set role authenticated;
+select t.yes('admin replies on alice entry', format($$with c as (insert into public.entry_comments(entry_id, body) values ('%s','Use the new charger') returning 1) select count(*)::text from c$$, t.id('e1')), '1');
+reset role;
+select t.act('alice'); set role authenticated;
+select t.yes('alice sees reply', $$select count(*)::text from public.entry_comments$$, '1');
+select t.yes('alice answers', format($$with c as (insert into public.entry_comments(entry_id, body) values ('%s','Ok') returning 1) select count(*)::text from c$$, t.id('e1')), '1');
+select t.yes('alice clears replies', $$with u as (update public.profiles set replies_seen_at=now() where id=auth.uid() returning 1) select count(*)::text from u$$, '1');
+reset role;
+select t.act('bob'); set role authenticated;
+select t.yes('bob cannot read alice thread', $$select count(*)::text from public.entry_comments$$, '0');
+select t.no('bob cannot comment on alice entry', format($$insert into public.entry_comments(entry_id, body) values ('%s','hi')$$, t.id('e1')));
+select t.yes('bob cannot delete alice comment (0 rows)', $$with u as (delete from public.entry_comments returning 1) select count(*)::text from u$$, '0');
+reset role;
+select t.act('alice','aal1'); set role authenticated;
+select t.yes('aal1 no tasks', $$select count(*)::text from public.tasks$$, '0');
+select t.yes('aal1 no replies', $$select count(*)::text from public.entry_comments$$, '0');
+reset role;
+
 select '';
 select (case when pass then 'PASS ' else 'FAIL ' end) || label || '  — ' || left(detail, 90) from t.results order by n;
 select '';

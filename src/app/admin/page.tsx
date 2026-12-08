@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import AdminOnly from "@/components/AdminOnly";
 import { Loading, useLoad } from "@/components/ui";
-import { allEntries, listIssues, listProfiles, listProjects } from "@/lib/data";
+import { allEntries, listComments, listIssues, listProfiles, listProjects, listTasks } from "@/lib/data";
+import NewReplies from "@/components/NewReplies";
+import { isOverdue } from "@/components/TaskRow";
 import { bsLabel } from "@/lib/bs";
 import { addDays, pretty, short, today } from "@/lib/dates";
 import EntryRow from "@/components/EntryRow";
-import { SEVERITY_COLOR, personName, type Entry } from "@/lib/types";
+import { SEVERITY_COLOR, personName, type Entry, type Profile } from "@/lib/types";
 
 export default function AdminDashboard() {
   return (
@@ -27,11 +29,21 @@ function Dashboard() {
   const [project, setProject] = useState("");
   const from = addDays(date, -6);
   const res = useLoad(async () => {
-    const [entries, people, projects, issues] = await Promise.all([allEntries(from, date), listProfiles(), listProjects(), listIssues()]);
-    return { entries, people, projects, issues };
+    const [recent, people, projects, issues, tasks] = await Promise.all([
+      allEntries(addDays(date, -13), date), listProfiles(), listProjects(), listIssues(), listTasks({ open: true }),
+    ]);
+    const comments = await listComments(recent.filter((e) => e.date === date).map((e) => e.id));
+    return { recent, people, projects, issues, tasks, comments };
   }, [date]);
   if (!res.data) return <Loading error={res.error} />;
-  const { entries, people, projects, issues } = res.data;
+  const { recent, people, projects, issues, tasks, comments } = res.data;
+  const entries = recent.filter((e) => e.date >= from);
+  const stuck = findStuck(recent);
+  const overdue = tasks.filter(isOverdue);
+  const repeatBlocked = people
+    .map((p) => ({ p, days: new Set(recent.filter((e) => e.user_id === p.id && e.status === "blocked").map((e) => e.date)).size }))
+    .filter((x) => x.days >= 2)
+    .sort((a, b) => b.days - a.days);
 
   const team = people.filter((p) => p.active);
   const day = entries.filter((e) => e.date === date);
@@ -65,6 +77,8 @@ function Dashboard() {
         <button className="btn-ghost" onClick={() => setDate(addDays(date, 1))}>→</button>
       </header>
 
+      <NewReplies />
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Logged this day" value={`${team.length - missing.length} / ${team.length}`} warn={missing.length > 0} />
         <Stat label="Hours this day" value={h(sumH(day))} />
@@ -73,6 +87,42 @@ function Dashboard() {
           sub={openIssues.filter((i) => i.severity === "critical" || i.severity === "high").length ? `${openIssues.filter((i) => i.severity === "critical" || i.severity === "high").length} high/critical` : undefined}
           warn={openIssues.some((i) => i.severity === "critical" || i.severity === "high")} />
       </div>
+
+      <WeekGrid team={people.filter((p) => p.active)} entries={entries} from={from} date={date} onPick={setDate} />
+
+      <section className="card p-4">
+        <div className="flex items-baseline gap-2 mb-2">
+          <h2 className="h2">Stuck &amp; overdue</h2>
+          <span className="text-xs text-muted">same task not done on 3+ days · overdue tasks · repeat blockers (14 days)</span>
+        </div>
+        <ul className="space-y-1.5 text-sm">
+          {overdue.map((t) => (
+            <li key={t.id} className="flex gap-2">
+              <span className="text-xs font-bold uppercase w-20 shrink-0 text-red-600">overdue</span>
+              <Link href="/tasks" className="min-w-0 hover:underline">
+                <b>{personName(people.find((p) => p.id === t.assignee_id))}</b> · {t.title}
+                <span className="text-muted"> · due {short(t.due_date!)}{t.projects && ` · ${t.projects.name}`}</span>
+              </Link>
+            </li>
+          ))}
+          {stuck.map((g) => (
+            <li key={g.key} className="flex gap-2">
+              <span className={`text-xs font-bold uppercase w-20 shrink-0 ${g.last.status === "blocked" ? "text-red-600" : "text-amber-600"}`}>{g.days} days</span>
+              <button className="text-left min-w-0 hover:underline" onClick={() => { setDate(g.last.date); setMember(g.last.user_id); }}>
+                <b>{personName(g.last.profiles)}</b> · {g.last.projects?.name ?? "No project"} · {g.last.task}
+                <span className="text-muted"> · {g.last.status === "blocked" ? `blocked${g.last.blockers ? `: ${g.last.blockers}` : ""}` : "still in progress"} · since {short(g.first)}</span>
+              </button>
+            </li>
+          ))}
+          {repeatBlocked.map(({ p, days }) => (
+            <li key={p.id} className="flex gap-2">
+              <span className="text-xs font-bold uppercase w-20 shrink-0 text-red-600">blocked ×{days}</span>
+              <span><b>{personName(p)}</b> reported blockers on {days} different days. Ask what keeps stopping them; it may be a process problem, not a person problem.</span>
+            </li>
+          ))}
+          {!overdue.length && !stuck.length && !repeatBlocked.length && <li className="text-muted">Nothing stuck. 👍</li>}
+        </ul>
+      </section>
 
       <div className="grid lg:grid-cols-3 gap-4">
         <section className="card p-4 lg:col-span-1">
@@ -151,7 +201,7 @@ function Dashboard() {
               <span className="text-sm text-muted">{list.length} entries · {h(sumH(list))} h</span>
             </div>
             <ul className="space-y-3">
-              {list.map((e) => <EntryRow key={e.id} e={e} />)}
+              {list.map((e) => <EntryRow key={e.id} e={e} replies={comments.filter((c) => c.entry_id === e.id)} />)}
             </ul>
           </div>
         ))}
@@ -168,5 +218,82 @@ function Stat({ label, value, sub, warn }: { label: string; value: string; sub?:
       <div className={`text-2xl font-bold mt-1 ${warn ? "text-accent" : ""}`}>{value}</div>
       {sub && <div className="text-xs text-muted">{sub}</div>}
     </div>
+  );
+}
+
+interface StuckGroup {
+  key: string;
+  days: number;
+  first: string;
+  last: Entry;
+}
+
+/** The same piece of work (linked task, or same person + project + task text) logged as not done on 3+ different days. */
+function findStuck(entries: Entry[]): StuckGroup[] {
+  const groups = new Map<string, Entry[]>();
+  for (const e of entries) {
+    if (!e.task.trim() && !e.task_id) continue;
+    const key = e.task_id ?? `${e.user_id}|${e.project_id}|${e.task.trim().toLowerCase()}`;
+    groups.set(key, [...(groups.get(key) ?? []), e]);
+  }
+  const out: StuckGroup[] = [];
+  for (const [key, list] of groups) {
+    list.sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at));
+    const last = list[list.length - 1];
+    if (last.status === "done") continue;
+    const open = list.filter((e) => e.status !== "done");
+    const days = new Set(open.map((e) => e.date)).size;
+    if (days >= 3) out.push({ key, days, first: open[0].date, last });
+  }
+  return out.sort((a, b) => b.days - a.days);
+}
+
+function WeekGrid({ team, entries, from, date, onPick }: { team: Profile[]; entries: Entry[]; from: string; date: string; onPick: (d: string) => void }) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
+  return (
+    <section className="card p-4 overflow-x-auto">
+      <h2 className="h2 mb-2">Who logged, last 7 days</h2>
+      <table className="text-sm w-full min-w-[520px]">
+        <thead>
+          <tr className="text-xs text-muted">
+            <th className="text-left font-normal pb-1">Person</th>
+            {days.map((d) => (
+              <th key={d} className={`font-normal pb-1 ${d === date ? "text-accent font-semibold" : ""}`}>
+                <button onClick={() => onPick(d)}>{new Date(d + "T00:00").toLocaleDateString(undefined, { weekday: "short" })}<br />{short(d)}</button>
+              </th>
+            ))}
+            <th className="font-normal pb-1 text-right">Hours</th>
+          </tr>
+        </thead>
+        <tbody>
+          {team.map((p) => {
+            const mine = entries.filter((e) => e.user_id === p.id);
+            return (
+              <tr key={p.id} className="border-t border-line">
+                <td className="py-1 pr-2 truncate max-w-[10rem]">{personName(p)}</td>
+                {days.map((d) => {
+                  const list = mine.filter((e) => e.date === d);
+                  const hrs = sumH(list);
+                  const sat = new Date(d + "T00:00").getDay() === 6;
+                  const blocked = list.some((e) => e.status === "blocked");
+                  return (
+                    <td key={d} className="py-1 text-center">
+                      <span title={`${list.length} entries`}
+                        className={`inline-flex items-center justify-center w-10 h-7 rounded text-xs font-semibold ${
+                          list.length ? (blocked ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300")
+                            : sat ? "text-muted" : "bg-line/60 text-muted"}`}>
+                        {list.length ? (hrs ? h(hrs) : "✓") : sat ? "·" : "—"}
+                      </span>
+                    </td>
+                  );
+                })}
+                <td className="py-1 text-right font-semibold">{h(sumH(mine))}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted mt-2">Green = logged (hours shown), red = blocked that day, — = nothing logged. Saturday is shown as off.</p>
+    </section>
   );
 }

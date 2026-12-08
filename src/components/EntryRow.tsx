@@ -1,9 +1,10 @@
 "use client";
 
-import { STATUS_COLOR, STATUS_LABEL, type Entry } from "@/lib/types";
+import { STATUS_COLOR, STATUS_LABEL, type Comment, type Entry } from "@/lib/types";
+import Replies from "./Replies";
 
 /** Read-only entry, as the admin sees it. */
-export default function EntryRow({ e, who }: { e: Entry; who?: string }) {
+export default function EntryRow({ e, who, replies }: { e: Entry; who?: string; replies?: Comment[] }) {
   return (
     <li className="border-l-4 pl-3 text-sm" style={{ borderColor: e.projects?.color ?? "var(--line)" }}>
       {who && <div className="text-xs text-muted">{who}</div>}
@@ -18,6 +19,7 @@ export default function EntryRow({ e, who }: { e: Entry; who?: string }) {
       {e.proof && <p className="mt-0.5"><span className="font-semibold">Result:</span> {e.proof}</p>}
       {e.blockers && <p className="text-red-600 mt-0.5">Blocked: {e.blockers}</p>}
       {e.next && <p className="text-muted mt-0.5">Next: {e.next}</p>}
+      {replies && <div className="mt-1.5 print:hidden"><Replies entryId={e.id} initial={replies} /></div>}
     </li>
   );
 }

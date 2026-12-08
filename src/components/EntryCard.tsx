@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { deleteEntry, saveEntry } from "@/lib/data";
 import { tracked } from "@/lib/saving";
-import { STATUS_COLOR, STATUS_LABEL, type Entry, type EntryStatus, type Project } from "@/lib/types";
+import { STATUS_COLOR, STATUS_LABEL, type Comment, type Entry, type EntryStatus, type Project } from "@/lib/types";
 import Attachments from "./Attachments";
+import Replies from "./Replies";
 import { AutoInput, AutoText } from "./ui";
 
 const STATUSES: EntryStatus[] = ["done", "in_progress", "blocked"];
@@ -15,14 +16,19 @@ export default function EntryCard({
   projects,
   onChange,
   onDelete,
+  comments,
+  taskTitle,
 }: {
   entry: Entry;
   projects: Project[];
+  comments?: Comment[];
+  taskTitle?: string;
   onChange: (e: Entry) => void;
   onDelete: (id: string) => void;
 }) {
   const [e, setE] = useState(entry);
   const [open, setOpen] = useState(!entry.what);
+  const hasReplies = !!comments?.length;
 
   function patch(p: Partial<Entry>) {
     const next = { ...e, ...p };
@@ -64,6 +70,7 @@ export default function EntryCard({
         </label>
       </div>
 
+      {taskTitle && <div className="text-xs font-semibold text-accent">📌 Assigned task: {taskTitle}</div>}
       <div className="flex flex-wrap items-center gap-2">
         {STATUSES.map((s) => (
           <button key={s} type="button" onClick={() => patch({ status: s })}
@@ -86,6 +93,7 @@ export default function EntryCard({
           )}
           <AutoText label="Next step" value={e.next} rows={1} placeholder="The first thing to do next time." onSave={(v) => patch({ next: v })} />
           <Attachments owner={{ entry_id: e.id }} />
+          <Replies entryId={e.id} initial={comments} />
           <div className="flex justify-end">
             <button type="button" className="text-sm text-red-600 hover:underline" onClick={remove}>Delete entry</button>
           </div>
@@ -96,6 +104,7 @@ export default function EntryCard({
           {e.status === "blocked" && e.blockers && <span className="block text-red-600 mt-1">Blocked: {e.blockers}</span>}
         </button>
       )}
+      {!open && hasReplies && <Replies entryId={e.id} initial={comments} />}
     </article>
   );
 }

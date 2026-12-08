@@ -6,6 +6,7 @@ export interface Profile {
   full_name: string;
   role: Role;
   active: boolean;
+  replies_seen_at: string;
   created_at: string;
 }
 
@@ -34,6 +35,7 @@ export interface Entry {
   status: EntryStatus;
   blockers: string;
   next: string;
+  task_id: string | null;
   created_at: string;
   updated_at: string;
   profiles?: { full_name: string; email: string } | null;
@@ -160,4 +162,31 @@ export interface Notice {
   posted_by: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type TaskStatus = "open" | "in_progress" | "done" | "cancelled";
+
+export interface Task {
+  id: string;
+  title: string;
+  details: string;
+  project_id: string | null;
+  assignee_id: string;
+  due_date: string | null;
+  status: TaskStatus;
+  done_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  projects?: { name: string; color: string } | null;
+}
+
+export const TASK_STATUS_LABEL: Record<TaskStatus, string> = { open: "To do", in_progress: "In progress", done: "Done", cancelled: "Cancelled" };
+
+export interface Comment {
+  id: string;
+  entry_id: string;
+  author_id: string;
+  body: string;
+  created_at: string;
 }
