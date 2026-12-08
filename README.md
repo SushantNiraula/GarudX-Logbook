@@ -20,7 +20,7 @@ The database enforces all of this (RLS), not only the UI. Every table also needs
 
 Sign-up is closed. The admin opens **Team → Invite**, gets a one-time link (`/join#token`, valid 7 days), and sends it by WhatsApp/Viber/email. The person sets a password and scans a QR code for 2FA. Only a hash of the token is stored.
 
-The first admin is bootstrapped once: set `private.settings.admin_email`, then use **Admin first-time setup** on the sign-in page with that email.
+The first admin is bootstrapped once: set `private.settings.admin_email`, then use **Admin first-time setup** on the sign-in page with that email (works whether or not others joined first).
 
 ## Setup
 

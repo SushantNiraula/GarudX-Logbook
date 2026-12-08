@@ -158,9 +158,9 @@ declare
 begin
   select * into s from private.settings where id = 1;
 
-  -- one-time bootstrap: the configured admin, while nobody exists yet
-  if not exists (select 1 from public.profiles)
-     and s.admin_email <> '' and lower(new.email) = lower(s.admin_email) then
+  -- the configured admin email may create its account once, whether or not others joined first
+  if s.admin_email <> '' and lower(new.email) = lower(s.admin_email)
+     and not exists (select 1 from public.profiles where lower(email) = lower(s.admin_email)) then
     insert into public.profiles (id, email, full_name, role)
       values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', ''), 'admin');
     return new;
