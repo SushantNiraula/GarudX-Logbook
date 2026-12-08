@@ -380,7 +380,7 @@ create policy files_insert_own on storage.objects for insert to authenticated
 create policy files_read on storage.objects for select to authenticated
   using (bucket_id = 'files' and ((storage.foldername(name))[1] = (select auth.uid())::text or (select private.is_admin())
          or exists (select 1 from public.files f join public.issues i on i.id = f.issue_id
-                    where f.path = name and (i.reported_by = (select auth.uid()) or i.owner_id = (select auth.uid())))));
+                    where f.path = objects.name and (i.reported_by = (select auth.uid()) or i.owner_id = (select auth.uid())))));
 create policy files_delete on storage.objects for delete to authenticated
   using (bucket_id = 'files' and ((storage.foldername(name))[1] = (select auth.uid())::text or (select private.is_admin())));
 create policy files_require_2fa on storage.objects as restrictive for all to authenticated

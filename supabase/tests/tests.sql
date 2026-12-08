@@ -138,11 +138,16 @@ select t.yes('inactive bob sees nothing (issue assigned)', $$select count(*)::te
 select t.no('inactive bob cannot insert', $$insert into public.entries(date, task) values ('2026-12-08','x')$$);
 select t.yes('inactive bob cannot reactivate himself (0 rows)', $$with u as (update public.profiles set active=true where id=auth.uid() returning 1) select count(*)::text from u$$, '0');
 reset role;
+select t.act('alice'); set role authenticated;
+select t.yes('alice attaches issue photo', format($$with o as (insert into storage.objects(bucket_id, name) values ('files','%1$s/2026/issue.jpg') returning 1), f as (insert into public.files(issue_id, path, name) values ('%2$s','%1$s/2026/issue.jpg','issue.jpg') returning 1) select (select count(*) from o)+(select count(*) from f)||''$$, t.id('alice'), t.id('i1')), '2');
+reset role;
 select t.act('boss'); set role authenticated;
 select t.yes('admin reactivates bob', format($$with u as (update public.profiles set active=true where id='%s' returning 1) select count(*)::text from u$$, t.id('bob')), '1');
 reset role;
 select t.act('bob'); set role authenticated;
 select t.yes('owner bob sees assigned issue', $$select count(*)::text from public.issues$$, '1');
+select t.yes('owner bob sees alice issue photo in storage', $$select count(*)::text from storage.objects where name like '%/issue.jpg'$$, '1');
+select t.yes('owner bob cannot see alice entry photo', $$select count(*)::text from storage.objects where name like '%/a.jpg'$$, '0');
 select t.yes('owner bob updates status', format($$with u as (update public.issues set status='investigating' where id='%s' returning 1) select count(*)::text from u$$, t.id('i1')), '1');
 select t.yes('bob sees no profiles but his', $$select count(*)::text from public.profiles$$, '1');
 reset role;
