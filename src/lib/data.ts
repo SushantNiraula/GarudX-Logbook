@@ -1,7 +1,7 @@
 "use client";
 
 import { sb, uid } from "./supabase";
-import type { Entry, FileRow, Invite, Issue, Profile, Project } from "./types";
+import type { CalEvent, Entry, FileRow, Invite, Issue, Profile, Project, Teammate } from "./types";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -178,6 +178,47 @@ export async function saveFileCaption(id: string, caption: string): Promise<void
 export async function deleteFile(f: FileRow): Promise<void> {
   await sb().storage.from("files").remove([f.path]);
   check(await sb().from("files").delete().eq("id", f.id));
+}
+
+// ---------------------------------------------------------------- calendar
+const EVENT_COLS = "*, event_people(user_id)";
+
+/** Events that touch [from, to], including multi-day events that started earlier. */
+export async function listEvents(from: string, to: string): Promise<CalEvent[]> {
+  return check(
+    await sb()
+      .from("events")
+      .select(EVENT_COLS)
+      .lte("date", to)
+      .or(`end_date.gte.${from},and(end_date.is.null,date.gte.${from})`)
+      .order("date")
+      .order("start_time", { nullsFirst: true }),
+  ) as CalEvent[];
+}
+
+type EventInput = Omit<CalEvent, "id" | "created_at" | "event_people">;
+
+async function setPeople(eventId: string, people: string[]) {
+  check(await sb().from("event_people").delete().eq("event_id", eventId));
+  if (people.length) check(await sb().from("event_people").insert(people.map((user_id) => ({ event_id: eventId, user_id }))));
+}
+
+export async function createEvent(e: EventInput, people: string[]): Promise<void> {
+  const row = (check(await sb().from("events").insert(e).select("id")) as { id: string }[])[0];
+  await setPeople(row.id, e.everyone ? [] : people);
+}
+
+export async function saveEvent(id: string, e: EventInput, people: string[]): Promise<void> {
+  check(await sb().from("events").update(e).eq("id", id));
+  await setPeople(id, e.everyone ? [] : people);
+}
+
+export async function deleteEvent(id: string): Promise<void> {
+  check(await sb().from("events").delete().eq("id", id));
+}
+
+export async function teamDirectory(): Promise<Teammate[]> {
+  return check(await sb().rpc("team_directory")) as Teammate[];
 }
 
 // ---------------------------------------------------------------- export

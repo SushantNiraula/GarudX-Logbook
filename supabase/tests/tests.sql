@@ -152,6 +152,36 @@ select t.yes('owner bob updates status', format($$with u as (update public.issue
 select t.yes('bob sees no profiles but his', $$select count(*)::text from public.profiles$$, '1');
 reset role;
 
+-- calendar
+select t.act('boss'); set role authenticated;
+select t.yes('admin creates event', $$with e as (insert into public.events(title, category, venue, date, start_time) values ('Flight demo','Demo','Field A','2026-12-10','10:00') returning id) select count(*)::text from e$$, '1');
+reset role;
+insert into t.ids select 'ev1', id from public.events where title='Flight demo';
+select t.act('boss'); set role authenticated;
+select t.yes('admin adds bob to event', format($$with x as (insert into public.event_people values ('%s','%s') returning 1) select count(*)::text from x$$, t.id('ev1'), t.id('bob')), '1');
+reset role;
+select t.act('alice'); set role authenticated;
+select t.yes('member sees event', $$select count(*)::text from public.events$$, '1');
+select t.yes('member sees who is needed', $$select count(*)::text from public.event_people$$, '1');
+select t.no('member cannot create event', $$insert into public.events(title, date) values ('x','2026-12-11')$$);
+select t.yes('member cannot edit event (0 rows)', $$with u as (update public.events set title='x' returning 1) select count(*)::text from u$$, '0');
+select t.yes('member cannot delete event (0 rows)', $$with u as (delete from public.events returning 1) select count(*)::text from u$$, '0');
+select t.no('member cannot add people', format($$insert into public.event_people values ('%s','%s')$$, t.id('ev1'), t.id('alice')));
+select t.yes('member team_directory has names', $$select count(*)::text from public.team_directory()$$, '3');
+select t.yes('team_directory has no emails', $$select (count(*) filter (where full_name like '%@%'))::text from public.team_directory()$$, '0');
+reset role;
+select t.act('alice','aal1'); set role authenticated;
+select t.yes('aal1 sees no events', $$select count(*)::text from public.events$$, '0');
+select t.yes('aal1 team_directory empty', $$select count(*)::text from public.team_directory()$$, '0');
+reset role;
+set role anon;
+select t.no('anon cannot read events', $$select count(*) from public.events$$);
+select t.no('anon cannot call team_directory', $$select count(*) from public.team_directory()$$);
+reset role;
+select t.act('boss'); set role authenticated;
+select t.yes('admin edits event', format($$with u as (update public.events set venue='Field B' where id='%s' returning 1) select count(*)::text from u$$, t.id('ev1')), '1');
+reset role;
+
 select '';
 select (case when pass then 'PASS ' else 'FAIL ' end) || label || '  — ' || left(detail, 90) from t.results order by n;
 select '';

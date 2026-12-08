@@ -10,6 +10,7 @@ import { personName } from "@/lib/types";
 const MEMBER_NAV = [
   { href: "/today", label: "My day", match: ["/today", "/day"] },
   { href: "/history", label: "My log", match: ["/history"] },
+  { href: "/calendar", label: "Calendar", match: ["/calendar"] },
   { href: "/issues", label: "Issues", match: ["/issues"] },
 ];
 const ADMIN_NAV = [

@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import EntryCard from "@/components/EntryCard";
 import { Loading, useLoad } from "@/components/ui";
-import { createEntry, listProjects, myEntries } from "@/lib/data";
+import { createEntry, listEvents, listProjects, myEntries } from "@/lib/data";
+import { useProfile } from "@/components/AuthGate";
 import { bsLabel } from "@/lib/bs";
 import { addDays, isValidDate, pretty, today } from "@/lib/dates";
 import { tracked } from "@/lib/saving";
-import type { Entry, Project } from "@/lib/types";
+import { categoryColor, eventNeeds, timeLabel, type CalEvent, type Entry, type Project } from "@/lib/types";
 
 export default function DayPage({ params }: { params: Promise<{ date: string }> }) {
   const { date } = use(params);
@@ -18,18 +19,24 @@ export default function DayPage({ params }: { params: Promise<{ date: string }> 
   const res = useLoad(
     async () => {
       if (!ok) return null;
-      const [projects, entries, prev] = await Promise.all([listProjects(), myEntries(date, date), myEntries(addDays(date, -7), addDays(date, -1))]);
-      return { projects, entries, prev };
+      const [projects, entries, prev, events] = await Promise.all([
+        listProjects(), myEntries(date, date), myEntries(addDays(date, -7), addDays(date, -1)), listEvents(date, addDays(date, 6)),
+      ]);
+      return { projects, entries, prev, events };
     },
     [date],
   );
 
   if (!ok) return <Loading error="Bad date in the address." />;
   if (!res.data) return <Loading error={res.error} />;
-  return <Day key={date} date={date} projects={res.data.projects} initial={res.data.entries} prev={res.data.prev} go={(d) => router.push(`/day/${d}`)} />;
+  return <Day key={date} date={date} projects={res.data.projects} initial={res.data.entries} prev={res.data.prev} events={res.data.events} go={(d) => router.push(`/day/${d}`)} />;
 }
 
-function Day({ date, projects, initial, prev, go }: { date: string; projects: Project[]; initial: Entry[]; prev: Entry[]; go: (d: string) => void }) {
+function Day({ date, projects, initial, prev, events, go }: {
+  date: string; projects: Project[]; initial: Entry[]; prev: Entry[]; events: CalEvent[]; go: (d: string) => void;
+}) {
+  const me = useProfile();
+  const mine = events.filter((e) => eventNeeds(e, me.id));
   const [entries, setEntries] = useState(initial);
   const [projectId, setProjectId] = useState("");
   const [task, setTask] = useState("");
@@ -66,6 +73,19 @@ function Day({ date, projects, initial, prev, go }: { date: string; projects: Pr
         <input type="date" className="field !w-auto" value={date} onChange={(e) => e.target.value && go(e.target.value)} />
         <button className="btn-ghost" onClick={() => go(addDays(date, 1))} aria-label="Next day">→</button>
       </header>
+
+      {mine.length > 0 && (
+        <Link href="/calendar" className="card p-3 block space-y-1 hover:border-accent">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted">You&apos;re needed · next 7 days</div>
+          {mine.map((e) => (
+            <div key={e.id} className="flex items-center gap-2 text-sm">
+              <span className="h-2 w-2 rounded-full shrink-0" style={{ background: categoryColor(e.category) }} />
+              <span className="font-medium truncate">{e.title}</span>
+              <span className="text-muted truncate">· {e.date === date ? "this day" : pretty(e.date)} · {timeLabel(e)}{e.venue && ` · ${e.venue}`}</span>
+            </div>
+          ))}
+        </Link>
+      )}
 
       <div className="flex items-center justify-between text-sm">
         <span>

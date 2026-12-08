@@ -109,3 +109,47 @@ export function personName(p?: { full_name: string; email: string } | null): str
   if (!p) return "—";
   return p.full_name || p.email.split("@")[0];
 }
+
+export interface CalEvent {
+  id: string;
+  title: string;
+  category: string;
+  venue: string;
+  date: string;
+  end_date: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  everyone: boolean;
+  notes: string;
+  created_at: string;
+  event_people?: { user_id: string }[];
+}
+
+export interface Teammate {
+  id: string;
+  full_name: string;
+}
+
+const CAT_COLORS = ["#2563eb", "#c2412d", "#16a34a", "#9333ea", "#ca8a04", "#0891b2", "#db2777", "#475569", "#ea580c", "#0d9488"];
+
+/** Same category text → same colour, without a fixed list of categories. */
+export function categoryColor(category: string): string {
+  const s = category.trim().toLowerCase();
+  if (!s) return "#6b7079";
+  let h = 0;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CAT_COLORS[h % CAT_COLORS.length];
+}
+
+export function eventNeeds(e: CalEvent, userId: string): boolean {
+  return e.everyone || !!e.event_people?.some((p) => p.user_id === userId);
+}
+
+export function eventOn(e: CalEvent, date: string): boolean {
+  return e.date <= date && (e.end_date ?? e.date) >= date;
+}
+
+export function timeLabel(e: CalEvent): string {
+  if (!e.start_time) return "All day";
+  return e.start_time.slice(0, 5) + (e.end_time ? `–${e.end_time.slice(0, 5)}` : "");
+}
