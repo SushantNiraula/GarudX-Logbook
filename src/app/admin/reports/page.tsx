@@ -114,7 +114,7 @@ function Report() {
               <div className="text-xs font-semibold text-muted uppercase mb-1">{short(d)}</div>
               <ul className="space-y-2 list-none">
                 {list.filter((e) => e.date === d).map((e) => (
-                  <EntryRow key={e.id} e={e} who={personName(e.profiles)} />
+                  <EntryRow key={e.id} e={e} who={personName(e.profiles)} files />
                 ))}
               </ul>
             </div>

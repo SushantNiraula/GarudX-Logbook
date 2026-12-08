@@ -201,7 +201,7 @@ function Dashboard() {
               <span className="text-sm text-muted">{list.length} entries · {h(sumH(list))} h</span>
             </div>
             <ul className="space-y-3">
-              {list.map((e) => <EntryRow key={e.id} e={e} replies={comments.filter((c) => c.entry_id === e.id)} />)}
+              {list.map((e) => <EntryRow key={e.id} e={e} files replies={comments.filter((c) => c.entry_id === e.id)} />)}
             </ul>
           </div>
         ))}

@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
-import Attachments from "@/components/Attachments";
+import Attachments, { ACCEPT } from "@/components/Attachments";
+import { fileIcon } from "@/components/FileViewer";
 import { Err, useIsAdmin, useProfile } from "@/components/AuthGate";
 import { Loading, useLoad } from "@/components/ui";
 import {
@@ -106,15 +107,15 @@ function Composer({ onPosted }: { onPosted: () => void }) {
         <ul className="text-sm space-y-1">
           {files.map((f, i) => (
             <li key={i} className="flex items-center gap-2">
-              <span className="truncate flex-1">{f.type.startsWith("image/") ? "🖼" : "📄"} {f.name}</span>
+              <span className="truncate flex-1">{fileIcon({ name: f.name, mime: f.type })} {f.name}</span>
               <button type="button" className="text-xs text-red-600" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}>Remove</button>
             </li>
           ))}
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-ghost text-sm" onClick={() => input.current?.click()}>📎 Photos / PDF</button>
-        <input ref={input} type="file" multiple hidden accept="image/*,application/pdf"
+        <button type="button" className="btn-ghost text-sm" onClick={() => input.current?.click()}>📎 Photos / PDF / spreadsheet</button>
+        <input ref={input} type="file" multiple hidden accept={ACCEPT}
           onChange={(e) => { setFiles((x) => [...x, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> Pin to top</label>
         <button className="btn ml-auto" disabled={!!busy}>{busy || "Post to team"}</button>

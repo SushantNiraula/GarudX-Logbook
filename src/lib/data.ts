@@ -177,6 +177,13 @@ export async function signedUrls(paths: string[]): Promise<Record<string, string
   return out;
 }
 
+/** A link that downloads the file under its original name. */
+export async function downloadUrl(path: string, name: string): Promise<string> {
+  const res = await sb().storage.from("files").createSignedUrl(path, 60 * 10, { download: name });
+  if (res.error) throw new Error(res.error.message);
+  return res.data.signedUrl;
+}
+
 export async function saveFileCaption(id: string, caption: string): Promise<void> {
   check(await sb().from("files").update({ caption }).eq("id", id));
 }
