@@ -15,7 +15,7 @@ export default function EntryRow({ e, who }: { e: Entry; who?: string }) {
       </div>
       {e.what && <p className="whitespace-pre-wrap mt-0.5">{e.what}</p>}
       {e.how && <p className="whitespace-pre-wrap text-muted mt-0.5"><span className="font-semibold">How:</span> {e.how}</p>}
-      {e.proof && <p className="mt-0.5"><span className="font-semibold">Result:</span> {e.proof}{e.proof_label && <span className="text-muted"> [{e.proof_label}]</span>}</p>}
+      {e.proof && <p className="mt-0.5"><span className="font-semibold">Result:</span> {e.proof}</p>}
       {e.blockers && <p className="text-red-600 mt-0.5">Blocked: {e.blockers}</p>}
       {e.next && <p className="text-muted mt-0.5">Next: {e.next}</p>}
     </li>

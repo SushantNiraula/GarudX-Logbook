@@ -71,7 +71,7 @@ function Report() {
         <div className="ml-auto flex gap-2">
           <button className="btn-ghost" onClick={() => download(`garudx-log-${from}-to-${to}.csv`, toCsv(rows.map((e) => ({
             date: e.date, person: personName(e.profiles), project: e.projects?.name ?? "", task: e.task, hours: e.hours ?? "",
-            status: e.status, what: e.what, how: e.how, result: e.proof, evidence: e.proof_label ?? "", blockers: e.blockers, next: e.next,
+            status: e.status, what: e.what, how: e.how, result: e.proof, blockers: e.blockers, next: e.next,
           }))))}>CSV</button>
           <button className="btn" onClick={() => window.print()}>Print / PDF</button>
         </div>

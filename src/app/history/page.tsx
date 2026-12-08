@@ -35,7 +35,7 @@ export default function History() {
         </label>
         <button className="btn-ghost" onClick={() => download(`my-log-${from}-to-${to}.csv`, toCsv(rows.map((e) => ({
           date: e.date, project: e.projects?.name ?? "", task: e.task, hours: e.hours ?? "", status: e.status,
-          what: e.what, how: e.how, result: e.proof, evidence: e.proof_label ?? "", blockers: e.blockers, next: e.next,
+          what: e.what, how: e.how, result: e.proof, blockers: e.blockers, next: e.next,
         }))))}>CSV</button>
       </div>
       <p className="text-sm text-muted">{rows.length} entries · {total.toFixed(1)} h</p>

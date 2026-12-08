@@ -20,7 +20,6 @@ export interface Project {
 }
 
 export type EntryStatus = "done" | "in_progress" | "blocked";
-export type ProofLabel = "M" | "S" | "L" | "A";
 
 export interface Entry {
   id: string;
@@ -31,7 +30,6 @@ export interface Entry {
   what: string;
   how: string;
   proof: string;
-  proof_label: ProofLabel | null;
   hours: number | null;
   status: EntryStatus;
   blockers: string;
@@ -95,7 +93,6 @@ export interface Invite {
 
 export const STATUS_LABEL: Record<EntryStatus, string> = { done: "Done", in_progress: "In progress", blocked: "Blocked" };
 export const STATUS_COLOR: Record<EntryStatus, string> = { done: "#16a34a", in_progress: "#2563eb", blocked: "#dc2626" };
-export const PROOF_LABEL: Record<ProofLabel, string> = { M: "M measured", S: "S simulated", L: "L literature", A: "A assumption" };
 
 export const SEVERITY_COLOR: Record<Severity, string> = { low: "#6b7079", medium: "#ca8a04", high: "#ea580c", critical: "#dc2626" };
 export const KIND_LABEL: Record<IssueKind, string> = { issue: "Issue", incident: "Incident", near_miss: "Near miss" };

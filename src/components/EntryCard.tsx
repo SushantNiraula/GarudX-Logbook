@@ -3,14 +3,13 @@
 import { useState } from "react";
 import { deleteEntry, saveEntry } from "@/lib/data";
 import { tracked } from "@/lib/saving";
-import { PROOF_LABEL, STATUS_COLOR, STATUS_LABEL, type Entry, type EntryStatus, type ProofLabel, type Project } from "@/lib/types";
+import { STATUS_COLOR, STATUS_LABEL, type Entry, type EntryStatus, type Project } from "@/lib/types";
 import Attachments from "./Attachments";
-import { AutoInput, AutoText, Chips } from "./ui";
+import { AutoInput, AutoText } from "./ui";
 
 const STATUSES: EntryStatus[] = ["done", "in_progress", "blocked"];
-const PROOFS: ProofLabel[] = ["M", "S", "L", "A"];
 
-/** One piece of work: project + task, what was done, how, evidence, hours, status. */
+/** One piece of work: project + task, what was done, how, result, hours, status. */
 export default function EntryCard({
   entry,
   projects,
@@ -81,13 +80,7 @@ export default function EntryCard({
         <div className="space-y-3">
           <AutoText label="What did you do?" value={e.what} placeholder="Concrete outcome. e.g. Wired 4 wing servos to Pixhawk AUX 1–4, checked direction." onSave={(v) => patch({ what: v })} />
           <AutoText label="How? (method, tools, settings)" value={e.how} placeholder="Steps, parameters, firmware version, tools used." onSave={(v) => patch({ how: v })} />
-          <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-end">
-            <AutoText label="Result / evidence" value={e.proof} rows={1} placeholder="Number, log name, photo. e.g. Hover current 18.2 A" onSave={(v) => patch({ proof: v })} />
-            <div>
-              <span className="lbl">Evidence type</span>
-              <Chips options={PROOFS} value={e.proof_label} allowNone labels={PROOF_LABEL} onChange={(v) => patch({ proof_label: v })} />
-            </div>
-          </div>
+          <AutoText label="Result" value={e.proof} rows={1} placeholder="What came out of it. e.g. Hover test passed, current 18.2 A" onSave={(v) => patch({ proof: v })} />
           {e.status === "blocked" && (
             <AutoText label="What is blocking you?" value={e.blockers} placeholder="Missing part, waiting on approval, failed test…" onSave={(v) => patch({ blockers: v })} />
           )}
