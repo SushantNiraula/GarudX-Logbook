@@ -1,0 +1,153 @@
+\set QUIET on
+\pset tuples_only on
+\pset format unaligned
+create schema t; grant usage on schema t to anon, authenticated;
+create table t.results (n serial, label text, pass bool, detail text);
+grant insert on t.results to anon, authenticated; grant usage on sequence t.results_n_seq to anon, authenticated;
+-- expect the statement to succeed and return `want` as text (null = don't care)
+create function t.yes(label text, q text, want text default null) returns void language plpgsql as $$
+declare got text; begin
+  execute q into got;
+  insert into t.results(label, pass, detail) values (label, want is null or got = want, 'got '||coalesce(got,'∅'));
+exception when others then insert into t.results(label, pass, detail) values (label, false, 'ERR '||sqlerrm); end $$;
+create function t.no(label text, q text) returns void language plpgsql as $$
+begin execute q; insert into t.results(label, pass, detail) values (label, false, 'unexpectedly succeeded');
+exception when others then insert into t.results(label, pass, detail) values (label, true, sqlerrm); end $$;
+grant execute on all functions in schema t to anon, authenticated;
+create table t.ids (k text primary key, v text); grant select on t.ids to anon, authenticated;
+create function t.id(k text) returns text language sql stable security definer as $$ select v from t.ids where ids.k = $1 $$;
+grant execute on function t.id(text) to anon, authenticated;
+
+update private.settings set admin_email = 'Boss@GarudX.com';
+
+-- sign-up gate (runs as the auth service, i.e. postgres here)
+select t.no('stranger cannot sign up', $$insert into auth.users(email) values ('random@gmail.com')$$);
+select t.no('invite token too short rejected', $$insert into auth.users(email, raw_user_meta_data) values ('x@y.com', '{"invite_token":"abc"}')$$);
+insert into auth.users(email) values ('boss@garudx.com');
+select t.yes('admin email bootstraps (case-insensitive)', $$select p.role from auth.users u join public.profiles p on p.id = u.id where u.email='boss@garudx.com'$$, 'admin');
+insert into t.ids select 'boss', id from auth.users where email='boss@garudx.com';
+select t.no('admin email cannot bootstrap twice', $$insert into auth.users(email) values ('BOSS@garudx.com')$$);
+
+-- act as someone
+create function t.act(who text, aal text default 'aal2') returns void language plpgsql as $$
+begin perform set_config('request.jwt.claims', json_build_object('sub', t.id(who), 'role','authenticated','aal',aal)::text, false); end $$;
+grant execute on function t.act(text, text) to anon, authenticated;
+
+-- admin invites two people
+select t.act('boss'); set role authenticated;
+select t.yes('admin creates invite A', $$select length(public.create_invite('alice@garudx.com','Alice'))::text$$, '48');
+reset role;
+-- capture real tokens (we can't read them back, so create via a privileged wrapper that mimics the RPC)
+delete from public.invites;
+select t.act('boss');
+set role authenticated;
+create temp table tok as select public.create_invite('alice@garudx.com','Alice') a, public.create_invite('bob@garudx.com','Bob') b;
+reset role;
+grant select on tok to anon, authenticated;
+insert into t.ids select 'tokA', a from tok; insert into t.ids select 'tokB', b from tok;
+select t.yes('invites store only hashes', $$select count(*)::text from public.invites where token_hash in (select a from tok union select b from tok)$$, '0');
+
+set role anon;
+select t.yes('anon invite_info shows email', $$select email from public.invite_info(t.id('tokA'))$$, 'alice@garudx.com');
+select t.yes('anon invite_info junk -> nothing', $$select count(*)::text from public.invite_info(repeat('0',48))$$, '0');
+select t.no('anon cannot read invites table', $$select count(*) from public.invites$$);
+select t.no('anon cannot read entries', $$select count(*) from public.entries$$);
+select t.no('anon cannot create invite', $$select public.create_invite('evil@x.com')$$);
+select t.yes('anon heartbeat ok', $$select (public.heartbeat() is not null)::text$$, 'true');
+reset role;
+
+select t.no('wrong token rejected', format($$insert into auth.users(email, raw_user_meta_data) values ('alice@garudx.com', '{"invite_token":"%s"}')$$, t.id('tokB')));
+insert into auth.users(email, raw_user_meta_data) select 'Alice@garudx.com', json_build_object('invite_token', t.id('tokA'), 'full_name', 'Alice S')::jsonb;
+select t.yes('alice joins with her token', $$select p.role||'/'||p.full_name from auth.users u join public.profiles p on p.id=u.id where u.email='Alice@garudx.com'$$, 'member/Alice S');
+select t.yes('alice invite marked used', $$select (used_at is not null)::text from public.invites where email='alice@garudx.com'$$, 'true');
+select t.yes('token removed from user metadata', $$select (raw_user_meta_data ? 'invite_token')::text from auth.users where email='Alice@garudx.com'$$, 'false');
+select t.no('token cannot be reused', format($$insert into auth.users(email, raw_user_meta_data) values ('alice@garudx.com', '{"invite_token":"%s"}')$$, t.id('tokA')));
+insert into auth.users(email, raw_user_meta_data) select 'bob@garudx.com', json_build_object('invite_token', t.id('tokB'))::jsonb;
+insert into t.ids select 'alice', id from auth.users where email='Alice@garudx.com';
+insert into t.ids select 'bob', id from auth.users where email='bob@garudx.com';
+insert into auth.mfa_factors(user_id) select v::uuid from t.ids where k in ('alice','bob');
+
+-- admin sets up a project
+select t.act('boss'); set role authenticated;
+select t.yes('admin creates project', $$with p as (insert into public.projects(name, code) values ('VTOL Mk2','VT2') returning id) select count(*)::text from p$$, '1');
+select t.yes('admin creates 2nd project', $$with p as (insert into public.projects(name) values ('Agri drone') returning id) select count(*)::text from p$$, '1');
+reset role;
+insert into t.ids select 'p1', id from public.projects where code='VT2';
+insert into t.ids select 'p2', id from public.projects where name='Agri drone';
+
+-- Alice works
+select t.act('alice'); set role authenticated;
+select t.yes('alice logs entry 1', format($$with e as (insert into public.entries(date, project_id, task, hours) values ('2026-12-08','%s','Servo wiring',3) returning id) select count(*)::text from e$$, t.id('p1')), '1');
+select t.yes('alice logs entry 2 same day other project', format($$with e as (insert into public.entries(date, project_id, task, hours, status) values ('2026-12-08','%s','Spray test',2,'blocked') returning id) select count(*)::text from e$$, t.id('p2')), '1');
+select t.no('alice cannot log as bob', format($$insert into public.entries(user_id, date, task) values ('%s','2026-12-08','fake')$$, t.id('bob')));
+select t.yes('alice sees projects', $$select count(*)::text from public.projects$$, '2');
+select t.no('alice cannot create project', $$insert into public.projects(name) values ('mine')$$);
+select t.yes('alice cannot rename project (0 rows)', $$with u as (update public.projects set name='x' returning 1) select count(*)::text from u$$, '0');
+select t.yes('alice sees only her profile', $$select count(*)::text from public.profiles$$, '1');
+select t.no('alice cannot make herself admin', $$update public.profiles set role='admin' where id = auth.uid()$$);
+select t.yes('alice can rename herself', $$with u as (update public.profiles set full_name='Alice Sharma' where id=auth.uid() returning 1) select count(*)::text from u$$, '1');
+select t.no('alice cannot invite', $$select public.create_invite('friend@x.com')$$);
+select t.yes('alice cannot read invites (0 rows)', $$select count(*)::text from public.invites$$, '0');
+select t.yes('alice cannot read audit (0 rows)', $$select count(*)::text from public.audit_log$$, '0');
+select t.no('alice cannot reset 2FA', format($$select public.admin_reset_2fa('%s')$$, t.id('bob')));
+select t.yes('alice reports issue', format($$with i as (insert into public.issues(title, severity, project_id) values ('ESC hot','high','%s') returning id) select count(*)::text from i$$, t.id('p1')), '1');
+select t.yes('alice storage own folder ok', format($$with o as (insert into storage.objects(bucket_id, name) values ('files','%s/2026/a.jpg') returning 1) select count(*)::text from o$$, t.id('alice')), '1');
+select t.no('alice storage in bob folder refused', format($$insert into storage.objects(bucket_id, name) values ('files','%s/2026/x.jpg')$$, t.id('bob')));
+reset role;
+insert into t.ids select 'e1', id from public.entries where task='Servo wiring';
+insert into t.ids select 'i1', id from public.issues where title='ESC hot';
+
+-- Alice without 2FA
+select t.act('alice','aal1'); set role authenticated;
+select t.yes('aal1: alice sees no entries', $$select count(*)::text from public.entries$$, '0');
+select t.no('aal1: alice cannot insert', $$insert into public.entries(date, task) values ('2026-12-08','x')$$);
+select t.yes('aal1: no storage reads', $$select count(*)::text from storage.objects$$, '0');
+reset role;
+
+-- Bob: cannot see Alice's work
+select t.act('bob'); set role authenticated;
+select t.yes('bob sees 0 entries', $$select count(*)::text from public.entries$$, '0');
+select t.yes('bob cannot edit alice entry (0 rows)', format($$with u as (update public.entries set what='hack' where id='%s' returning 1) select count(*)::text from u$$, t.id('e1')), '0');
+select t.yes('bob cannot delete alice entry (0 rows)', format($$with u as (delete from public.entries where id='%s' returning 1) select count(*)::text from u$$, t.id('e1')), '0');
+select t.yes('bob sees 0 issues', $$select count(*)::text from public.issues$$, '0');
+select t.yes('bob sees 0 of alice files', $$select count(*)::text from storage.objects$$, '0');
+select t.yes('bob sees only himself', $$select count(*)::text from public.profiles$$, '1');
+insert into public.entries(date, task) values ('2026-12-08','bob work');
+select t.no('bob cannot hand his entry to alice', format($$update public.entries set user_id='%s' where user_id=auth.uid()$$, t.id('alice')));
+reset role;
+
+-- Admin sees all
+select t.act('boss'); set role authenticated;
+select t.yes('admin sees all entries', $$select count(*)::text from public.entries$$, '3');
+select t.yes('admin sees all profiles', $$select count(*)::text from public.profiles$$, '3');
+select t.yes('admin sees alice files', $$select count(*)::text from storage.objects$$, '1');
+select t.yes('admin cannot write entries as alice (0 rows)', format($$with u as (update public.entries set what='x' where id='%s' returning 1) select count(*)::text from u$$, t.id('e1')), '0');
+select t.yes('admin assigns issue to bob', format($$with u as (update public.issues set owner_id='%s' where id='%s' returning 1) select count(*)::text from u$$, t.id('bob'), t.id('i1')), '1');
+select t.yes('admin reads audit', $$select (count(*) > 5)::text from public.audit_log$$, 'true');
+select t.no('admin cannot demote self as only admin', $$update public.profiles set role='member' where id=auth.uid()$$);
+select t.yes('admin deactivates bob', format($$with u as (update public.profiles set active=false where id='%s' returning 1) select count(*)::text from u$$, t.id('bob')), '1');
+select t.yes('admin resets alice 2FA', format($$select public.admin_reset_2fa('%s')::text$$, t.id('alice')), '');
+select t.no('admin cannot reset own 2FA', $$select public.admin_reset_2fa(auth.uid())$$);
+select t.no('admin cannot invite existing member', $$select public.create_invite('alice@garudx.com')$$);
+reset role;
+select t.yes('alice factors gone', format($$select count(*)::text from auth.mfa_factors where user_id='%s'$$, t.id('alice')), '0');
+
+-- Deactivated Bob
+select t.act('bob'); set role authenticated;
+select t.yes('inactive bob sees nothing (issue assigned)', $$select count(*)::text from public.issues$$, '0');
+select t.no('inactive bob cannot insert', $$insert into public.entries(date, task) values ('2026-12-08','x')$$);
+select t.yes('inactive bob cannot reactivate himself (0 rows)', $$with u as (update public.profiles set active=true where id=auth.uid() returning 1) select count(*)::text from u$$, '0');
+reset role;
+select t.act('boss'); set role authenticated;
+select t.yes('admin reactivates bob', format($$with u as (update public.profiles set active=true where id='%s' returning 1) select count(*)::text from u$$, t.id('bob')), '1');
+reset role;
+select t.act('bob'); set role authenticated;
+select t.yes('owner bob sees assigned issue', $$select count(*)::text from public.issues$$, '1');
+select t.yes('owner bob updates status', format($$with u as (update public.issues set status='investigating' where id='%s' returning 1) select count(*)::text from u$$, t.id('i1')), '1');
+select t.yes('bob sees no profiles but his', $$select count(*)::text from public.profiles$$, '1');
+reset role;
+
+select '';
+select (case when pass then 'PASS ' else 'FAIL ' end) || label || '  — ' || left(detail, 90) from t.results order by n;
+select '';
+select count(*) filter (where pass) || ' / ' || count(*) || ' passed' from t.results;

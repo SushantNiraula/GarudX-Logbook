@@ -1,0 +1,111 @@
+export type Role = "admin" | "member";
+
+export interface Profile {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  active: boolean;
+  created_at: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  code: string;
+  description: string;
+  status: "active" | "paused" | "done";
+  color: string;
+  created_at: string;
+}
+
+export type EntryStatus = "done" | "in_progress" | "blocked";
+export type ProofLabel = "M" | "S" | "L" | "A";
+
+export interface Entry {
+  id: string;
+  user_id: string;
+  date: string;
+  project_id: string | null;
+  task: string;
+  what: string;
+  how: string;
+  proof: string;
+  proof_label: ProofLabel | null;
+  hours: number | null;
+  status: EntryStatus;
+  blockers: string;
+  next: string;
+  created_at: string;
+  updated_at: string;
+  profiles?: { full_name: string; email: string } | null;
+  projects?: { name: string; color: string } | null;
+}
+
+export type IssueKind = "issue" | "incident" | "near_miss";
+export type Severity = "low" | "medium" | "high" | "critical";
+export type IssueStatus = "open" | "investigating" | "resolved" | "closed";
+
+export interface Issue {
+  id: string;
+  no: number;
+  reported_by: string;
+  project_id: string | null;
+  kind: IssueKind;
+  severity: Severity;
+  title: string;
+  occurred_on: string;
+  description: string;
+  cause: string;
+  corrective_action: string;
+  status: IssueStatus;
+  owner_id: string | null;
+  closed_on: string | null;
+  created_at: string;
+  updated_at: string;
+  reporter?: { full_name: string; email: string } | null;
+  owner?: { full_name: string; email: string } | null;
+  projects?: { name: string; color: string } | null;
+}
+
+export interface FileRow {
+  id: string;
+  user_id: string;
+  entry_id: string | null;
+  issue_id: string | null;
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  caption: string;
+  created_at: string;
+}
+
+export interface Invite {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+  revoked: boolean;
+}
+
+export const STATUS_LABEL: Record<EntryStatus, string> = { done: "Done", in_progress: "In progress", blocked: "Blocked" };
+export const STATUS_COLOR: Record<EntryStatus, string> = { done: "#16a34a", in_progress: "#2563eb", blocked: "#dc2626" };
+export const PROOF_LABEL: Record<ProofLabel, string> = { M: "M measured", S: "S simulated", L: "L literature", A: "A assumption" };
+
+export const SEVERITY_COLOR: Record<Severity, string> = { low: "#6b7079", medium: "#ca8a04", high: "#ea580c", critical: "#dc2626" };
+export const KIND_LABEL: Record<IssueKind, string> = { issue: "Issue", incident: "Incident", near_miss: "Near miss" };
+export const ISSUE_STATUS_LABEL: Record<IssueStatus, string> = {
+  open: "Open",
+  investigating: "Investigating",
+  resolved: "Resolved",
+  closed: "Closed",
+};
+
+export function personName(p?: { full_name: string; email: string } | null): string {
+  if (!p) return "—";
+  return p.full_name || p.email.split("@")[0];
+}

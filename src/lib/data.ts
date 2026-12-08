@@ -1,0 +1,200 @@
+"use client";
+
+import { sb, uid } from "./supabase";
+import type { Entry, FileRow, Invite, Issue, Profile, Project } from "./types";
+
+function check<T>(res: { data: T; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+}
+
+const ENTRY_COLS = "*, profiles(full_name, email), projects(name, color)";
+const ISSUE_COLS =
+  "*, reporter:profiles!issues_reported_by_fkey(full_name, email), owner:profiles!issues_owner_id_fkey(full_name, email), projects(name, color)";
+
+// ---------------------------------------------------------------- profile
+export async function myProfile(): Promise<Profile | null> {
+  const id = await uid();
+  const rows = check(await sb().from("profiles").select("*").eq("id", id).limit(1)) as Profile[];
+  return rows[0] ?? null;
+}
+
+export async function listProfiles(): Promise<Profile[]> {
+  return check(await sb().from("profiles").select("*").order("full_name")) as Profile[];
+}
+
+export async function saveProfile(id: string, patch: Partial<Profile>): Promise<void> {
+  check(await sb().from("profiles").update(patch).eq("id", id));
+}
+
+// ---------------------------------------------------------------- projects
+export async function listProjects(): Promise<Project[]> {
+  return check(await sb().from("projects").select("*").order("status").order("name")) as Project[];
+}
+
+export async function createProject(p: Partial<Project>): Promise<Project> {
+  return (check(await sb().from("projects").insert(p).select("*")) as Project[])[0];
+}
+
+export async function saveProject(id: string, patch: Partial<Project>): Promise<void> {
+  check(await sb().from("projects").update(patch).eq("id", id));
+}
+
+// ---------------------------------------------------------------- entries
+export async function myEntries(from: string, to: string): Promise<Entry[]> {
+  const id = await uid();
+  return check(
+    await sb().from("entries").select(ENTRY_COLS).eq("user_id", id).gte("date", from).lte("date", to).order("date").order("created_at"),
+  ) as Entry[];
+}
+
+/** Admin: everyone's entries in a range. RLS returns only your own if you are not admin. */
+export async function allEntries(from: string, to: string): Promise<Entry[]> {
+  return check(
+    await sb().from("entries").select(ENTRY_COLS).gte("date", from).lte("date", to).order("date", { ascending: false }).order("created_at"),
+  ) as Entry[];
+}
+
+export async function createEntry(e: Partial<Entry> & { date: string }): Promise<Entry> {
+  const user_id = await uid();
+  return (check(await sb().from("entries").insert({ user_id, ...e }).select(ENTRY_COLS)) as Entry[])[0];
+}
+
+export async function saveEntry(id: string, patch: Partial<Entry>): Promise<void> {
+  const clean = { ...patch } as Record<string, unknown>;
+  delete clean.profiles;
+  delete clean.projects;
+  check(await sb().from("entries").update(clean).eq("id", id));
+}
+
+export async function deleteEntry(id: string): Promise<void> {
+  const files = (check(await sb().from("files").select("path").eq("entry_id", id)) ?? []) as { path: string }[];
+  if (files.length) await sb().storage.from("files").remove(files.map((f) => f.path));
+  check(await sb().from("entries").delete().eq("id", id));
+}
+
+// ---------------------------------------------------------------- issues
+export async function listIssues(): Promise<Issue[]> {
+  return check(await sb().from("issues").select(ISSUE_COLS).order("created_at", { ascending: false })) as Issue[];
+}
+
+export async function loadIssue(id: string): Promise<Issue | null> {
+  const rows = check(await sb().from("issues").select(ISSUE_COLS).eq("id", id).limit(1)) as Issue[];
+  return rows[0] ?? null;
+}
+
+export async function createIssue(i: Partial<Issue>): Promise<Issue> {
+  const reported_by = await uid();
+  return (check(await sb().from("issues").insert({ reported_by, ...i }).select(ISSUE_COLS)) as Issue[])[0];
+}
+
+export async function saveIssue(id: string, patch: Partial<Issue>): Promise<void> {
+  const clean = { ...patch } as Record<string, unknown>;
+  delete clean.reporter;
+  delete clean.owner;
+  delete clean.projects;
+  check(await sb().from("issues").update(clean).eq("id", id));
+}
+
+export async function deleteIssue(id: string): Promise<void> {
+  const files = (check(await sb().from("files").select("path").eq("issue_id", id)) ?? []) as { path: string }[];
+  if (files.length) await sb().storage.from("files").remove(files.map((f) => f.path));
+  check(await sb().from("issues").delete().eq("id", id));
+}
+
+// ---------------------------------------------------------------- invites
+export async function listInvites(): Promise<Invite[]> {
+  return check(await sb().from("invites").select("id,email,full_name,role,created_at,expires_at,used_at,revoked").order("created_at", { ascending: false })) as Invite[];
+}
+
+export async function createInvite(email: string, name: string, role: "admin" | "member"): Promise<string> {
+  return check(await sb().rpc("create_invite", { p_email: email, p_name: name, p_role: role })) as string;
+}
+
+export async function revokeInvite(id: string): Promise<void> {
+  check(await sb().from("invites").update({ revoked: true }).eq("id", id));
+}
+
+export async function resetTwoFactor(userId: string): Promise<void> {
+  check(await sb().rpc("admin_reset_2fa", { p_user: userId }));
+}
+
+export async function inviteInfo(token: string): Promise<{ email: string; full_name: string; usable: boolean } | null> {
+  const rows = check(await sb().rpc("invite_info", { p_token: token })) as { email: string; full_name: string; usable: boolean }[];
+  return rows?.[0] ?? null;
+}
+
+// ---------------------------------------------------------------- files
+type Owner = { entry_id: string } | { issue_id: string };
+
+export async function listFiles(owner: Owner): Promise<FileRow[]> {
+  const [col, val] = "entry_id" in owner ? ["entry_id", owner.entry_id] : ["issue_id", owner.issue_id];
+  return check(await sb().from("files").select("*").eq(col, val).order("created_at")) as FileRow[];
+}
+
+async function shrink(file: File): Promise<Blob> {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size < 600_000) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}
+
+export async function uploadFile(owner: Owner, file: File): Promise<FileRow> {
+  const user_id = await uid();
+  const body = await shrink(file);
+  const type = body === file ? file.type || "application/octet-stream" : "image/jpeg";
+  const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-80) || "file";
+  const name = body === file ? safe : safe.replace(/\.\w+$/, "") + ".jpg";
+  const path = `${user_id}/${new Date().getFullYear()}/${crypto.randomUUID()}-${name}`;
+  const up = await sb().storage.from("files").upload(path, body, { contentType: type, upsert: false });
+  if (up.error) throw new Error(up.error.message);
+  return (
+    check(await sb().from("files").insert({ user_id, ...owner, path, name: file.name, mime: type, size: body.size }).select("*")) as FileRow[]
+  )[0];
+}
+
+export async function signedUrls(paths: string[]): Promise<Record<string, string>> {
+  if (!paths.length) return {};
+  const res = await sb().storage.from("files").createSignedUrls(paths, 60 * 60);
+  if (res.error) throw new Error(res.error.message);
+  const out: Record<string, string> = {};
+  for (const r of res.data) if (r.signedUrl && r.path) out[r.path] = r.signedUrl;
+  return out;
+}
+
+export async function saveFileCaption(id: string, caption: string): Promise<void> {
+  check(await sb().from("files").update({ caption }).eq("id", id));
+}
+
+export async function deleteFile(f: FileRow): Promise<void> {
+  await sb().storage.from("files").remove([f.path]);
+  check(await sb().from("files").delete().eq("id", f.id));
+}
+
+// ---------------------------------------------------------------- export
+export function toCsv(rows: Record<string, unknown>[]): string {
+  if (!rows.length) return "";
+  const cols = Object.keys(rows[0]);
+  const esc = (v: unknown) => {
+    const s = v == null ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n");
+}
+
+export function download(name: string, text: string, type = "text/csv") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
