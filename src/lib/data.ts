@@ -1,7 +1,7 @@
 "use client";
 
 import { sb, uid } from "./supabase";
-import type { CalEvent, Comment, Entry, FileRow, Invite, Issue, Notice, Profile, Project, Task, Teammate } from "./types";
+import type { CalEvent, Comment, Entry, FileRow, Invite, Issue, Message, Notice, Profile, Project, Task, Teammate } from "./types";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -343,6 +343,31 @@ export async function markRepliesSeen(): Promise<string> {
   const now = new Date().toISOString();
   check(await sb().from("profiles").update({ replies_seen_at: now }).eq("id", me));
   return now;
+}
+
+// ---------------------------------------------------------------- private messages
+/** All my messages (sent and received). RLS returns only conversations I am part of. */
+export async function myMessages(): Promise<Message[]> {
+  return check(await sb().from("messages").select("*").order("created_at", { ascending: false }).limit(1000)) as Message[];
+}
+
+export async function sendMessage(recipient_id: string, body: string): Promise<Message> {
+  return (check(await sb().from("messages").insert({ recipient_id, body }).select("*")) as Message[])[0];
+}
+
+export async function markConversationRead(otherId: string): Promise<void> {
+  const me = await uid();
+  check(await sb().from("messages").update({ read_at: new Date().toISOString() }).eq("recipient_id", me).eq("sender_id", otherId).is("read_at", null));
+}
+
+export async function unreadMessageCount(): Promise<number> {
+  const me = await uid();
+  const res = await sb().from("messages").select("id", { count: "exact", head: true }).eq("recipient_id", me).is("read_at", null);
+  return res.error ? 0 : (res.count ?? 0);
+}
+
+export async function adminDirectory(): Promise<Teammate[]> {
+  return check(await sb().rpc("admin_directory")) as Teammate[];
 }
 
 // ---------------------------------------------------------------- export

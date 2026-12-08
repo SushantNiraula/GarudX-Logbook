@@ -255,6 +255,43 @@ select t.yes('aal1 no tasks', $$select count(*)::text from public.tasks$$, '0');
 select t.yes('aal1 no replies', $$select count(*)::text from public.entry_comments$$, '0');
 reset role;
 
+-- private messages
+select t.act('alice'); set role authenticated;
+select t.yes('member sees admin list', $$select count(*)::text from public.admin_directory()$$, '1');
+select t.yes('member messages admin', format($$with m as (insert into public.messages(recipient_id, body) values ('%s','Can I take the Hydra wiring?') returning 1) select count(*)::text from m$$, t.id('boss')), '1');
+select t.no('member cannot message member', format($$insert into public.messages(recipient_id, body) values ('%s','hey')$$, t.id('bob')));
+select t.no('cannot send as someone else', format($$insert into public.messages(sender_id, recipient_id, body) values ('%s','%s','fake')$$, t.id('bob'), t.id('boss')));
+select t.no('empty message refused', format($$insert into public.messages(recipient_id, body) values ('%s','   ')$$, t.id('boss')));
+select t.yes('sender cannot mark own as read (0 rows)', $$with u as (update public.messages set read_at=now() returning 1) select count(*)::text from u$$, '0');
+reset role;
+select t.act('boss'); set role authenticated;
+select t.yes('admin reads it', $$select count(*)::text from public.messages$$, '1');
+select t.yes('admin marks read', $$with u as (update public.messages set read_at=now() where recipient_id=auth.uid() returning 1) select count(*)::text from u$$, '1');
+select t.no('admin cannot edit body', $$update public.messages set body='changed' where recipient_id=auth.uid()$$);
+select t.yes('admin replies', format($$with m as (insert into public.messages(recipient_id, body) values ('%s','Yes, start tomorrow') returning 1) select count(*)::text from m$$, t.id('alice')), '1');
+select t.no('no delete for anyone', $$delete from public.messages$$);
+reset role;
+-- make bob a second admin: he must NOT see alice<->boss
+select t.act('boss');
+update public.profiles set role='admin' where id = t.id('bob')::uuid;
+select t.act('bob'); set role authenticated;
+select t.yes('other admin cannot read the conversation', $$select count(*)::text from public.messages$$, '0');
+select t.yes('messages not in audit log', $$select count(*)::text from public.audit_log where table_name='messages'$$, '0');
+reset role;
+select t.act('alice'); set role authenticated;
+select t.yes('member can now message second admin', format($$with m as (insert into public.messages(recipient_id, body) values ('%s','hi') returning 1) select count(*)::text from m$$, t.id('bob')), '1');
+select t.yes('member sees both admins', $$select count(*)::text from public.admin_directory()$$, '2');
+reset role;
+select t.act('boss'); set role authenticated;
+select t.yes('boss cannot read alice->bob', $$select count(*)::text from public.messages where recipient_id <> auth.uid() and sender_id <> auth.uid()$$, '0');
+reset role;
+select t.act('alice','aal1'); set role authenticated;
+select t.yes('aal1 no messages', $$select count(*)::text from public.messages$$, '0');
+reset role;
+set role anon;
+select t.no('anon cannot read messages', $$select count(*) from public.messages$$);
+reset role;
+
 select '';
 select (case when pass then 'PASS ' else 'FAIL ' end) || label || '  — ' || left(detail, 90) from t.results order by n;
 select '';

@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import AuthGate, { useProfile } from "./AuthGate";
 import { subscribeSaving } from "@/lib/saving";
-import { unreadNoticeCount } from "@/lib/data";
+import { unreadMessageCount, unreadNoticeCount } from "@/lib/data";
 import { personName } from "@/lib/types";
 
 const MEMBER_NAV = [
   { href: "/notices", label: "Notices", match: ["/notices"] },
+  { href: "/messages", label: "Messages", match: ["/messages"] },
   { href: "/today", label: "My day", match: ["/today", "/day"] },
   { href: "/tasks", label: "Tasks", match: ["/tasks"] },
   { href: "/history", label: "My log", match: ["/history"] },
@@ -35,17 +36,21 @@ function Nav({ children }: { children: ReactNode }) {
   const path = usePathname();
   const me = useProfile();
   const items = me.role === "admin" ? [...ADMIN_NAV, ...MEMBER_NAV] : MEMBER_NAV;
-  const [unread, setUnread] = useState(0);
+  const [badges, setBadges] = useState<Record<string, number>>({});
   useEffect(() => {
     let live = true;
-    const load = () => unreadNoticeCount().then((n) => live && setUnread(n), () => {});
+    const load = () =>
+      Promise.all([unreadNoticeCount(), unreadMessageCount()]).then(
+        ([n, m]) => live && setBadges({ "/notices": n, "/messages": m }),
+        () => {},
+      );
     load();
-    window.addEventListener("notices-read", load);
-    window.addEventListener("focus", load);
+    const t = setInterval(load, 60000);
+    for (const ev of ["notices-read", "messages-read", "focus"]) window.addEventListener(ev, load);
     return () => {
       live = false;
-      window.removeEventListener("notices-read", load);
-      window.removeEventListener("focus", load);
+      clearInterval(t);
+      for (const ev of ["notices-read", "messages-read", "focus"]) window.removeEventListener(ev, load);
     };
   }, [path]);
   return (
@@ -61,8 +66,8 @@ function Nav({ children }: { children: ReactNode }) {
               return (
                 <Link key={n.href} href={n.href} className={`navlink ${on ? "navlink-on" : ""}`}>
                   {n.label}
-                  {n.href === "/notices" && unread > 0 && (
-                    <span className="ml-1 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-accent text-white text-[11px] font-bold">{unread}</span>
+                  {(badges[n.href] ?? 0) > 0 && (
+                    <span className="ml-1 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-accent text-white text-[11px] font-bold">{badges[n.href]}</span>
                   )}
                 </Link>
               );

@@ -190,3 +190,12 @@ export interface Comment {
   body: string;
   created_at: string;
 }
+
+export interface Message {
+  id: string;
+  sender_id: string;
+  recipient_id: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
+}
