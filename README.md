@@ -27,8 +27,13 @@ The first admin is bootstrapped once: set `private.settings.admin_email`, then u
 1. Create a Supabase project. Run `supabase/migrations/0001_core.sql` in the SQL editor.
 2. `update private.settings set admin_email = 'lead@garudx.com';`
 3. Supabase → Authentication → Sign In / Providers → Email: turn **Confirm email** off (or set up custom SMTP, e.g. the garudx.com mailbox; the built-in mailer only sends to project team members). Authentication → URL configuration: set Site URL to the deployed URL.
-4. Env vars (Vercel or `.env.local`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key), `CRON_SECRET` (any long random string; keeps the free project from pausing).
-5. `npm install && npm run build`.
+4. Env vars (hosting panel or `.env.local`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key).
+5. `npm install && npm run build && npm start` (Node 20.9 or newer).
+
+## Hosting
+
+Production: **https://logbook.garudx.com** on Hostinger (Web App from this GitHub repo, branch `main`; every push redeploys).
+Build `npm run build`, start `npm start`, Node 22+. The daily GitHub Action `keep-alive.yml` pings Supabase so the free project never pauses.
 
 ## Tests
 

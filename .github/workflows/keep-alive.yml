@@ -1,0 +1,24 @@
+# Keeps the free Supabase project from pausing after a week without activity.
+# Works wherever the website is hosted (Hostinger, Vercel, …). Runs daily; can also be run by hand.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # 02:17 UTC = 08:02 Nepal time
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call heartbeat()
+        env:
+          # Public values: they already ship inside the web page.
+          SUPABASE_URL: https://fhlfsounisyhvcfofspe.supabase.co
+          SUPABASE_KEY: sb_publishable_XkoZjUVQmHwbYD9tN3m3Jw__0lCw1zh
+        run: |
+          code=$(curl -sS -o out.txt -w '%{http_code}' -X POST "$SUPABASE_URL/rest/v1/rpc/heartbeat" \
+            -H "apikey: $SUPABASE_KEY" -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code: $(cat out.txt)"
+          test "$code" = "200"
