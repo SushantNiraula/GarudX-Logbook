@@ -1,7 +1,7 @@
 "use client";
 
 import { sb, uid } from "./supabase";
-import type { CalEvent, Comment, Entry, FileRow, Invite, Issue, Message, Notice, Profile, Project, Task, Teammate } from "./types";
+import type { CalEvent, Claim, Comment, Entry, FileRow, Invite, Issue, LedgerRow, Message, Notice, PaymentReminder, Profile, Project, SalaryPayment, SalaryRow, Task, Teammate } from "./types";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -125,12 +125,11 @@ export async function inviteInfo(token: string): Promise<{ email: string; full_n
 }
 
 // ---------------------------------------------------------------- files
-export type Owner = { entry_id: string } | { issue_id: string } | { notice_id: string };
+export type Owner = { entry_id: string } | { issue_id: string } | { notice_id: string } | { ledger_id: string } | { claim_id: string };
 
 export function ownerKey(o: Owner): [string, string] {
-  if ("entry_id" in o) return ["entry_id", o.entry_id];
-  if ("issue_id" in o) return ["issue_id", o.issue_id];
-  return ["notice_id", o.notice_id];
+  const [k, v] = Object.entries(o)[0] as [string, string];
+  return [k, v];
 }
 
 export async function listFiles(owner: Owner): Promise<FileRow[]> {
@@ -368,6 +367,116 @@ export async function unreadMessageCount(): Promise<number> {
 
 export async function adminDirectory(): Promise<Teammate[]> {
   return check(await sb().rpc("admin_directory")) as Teammate[];
+}
+
+// ---------------------------------------------------------------- finance (admins; claims also members)
+export async function lunchRate(): Promise<number> {
+  const rows = check(await sb().from("finance_settings").select("lunch_rate").limit(1)) as { lunch_rate: number }[];
+  return Number(rows[0]?.lunch_rate ?? 0);
+}
+
+export async function setLunchRate(rate: number): Promise<void> {
+  check(await sb().from("finance_settings").update({ lunch_rate: rate, updated_at: new Date().toISOString() }).eq("id", 1));
+}
+
+export async function listLedger(from: string, to: string): Promise<LedgerRow[]> {
+  return check(await sb().from("ledger").select("*").gte("date", from).lte("date", to).order("date", { ascending: false }).order("created_at", { ascending: false })) as LedgerRow[];
+}
+
+export type LedgerInput = Pick<LedgerRow, "date" | "kind" | "amount" | "category" | "project_id" | "party" | "method" | "note">;
+
+export async function addLedger(r: LedgerInput): Promise<LedgerRow> {
+  return (check(await sb().from("ledger").insert(r).select("*")) as LedgerRow[])[0];
+}
+
+export async function saveLedger(id: string, r: Partial<LedgerInput>): Promise<void> {
+  check(await sb().from("ledger").update(r).eq("id", id));
+}
+
+export async function deleteLedger(id: string): Promise<void> {
+  const files = (check(await sb().from("files").select("path").eq("ledger_id", id)) ?? []) as { path: string }[];
+  if (files.length) await sb().storage.from("files").remove(files.map((f) => f.path));
+  check(await sb().from("ledger").delete().eq("id", id));
+}
+
+/** Categories and payment methods already used, for suggestions. */
+export async function ledgerVocab(): Promise<{ categories: string[]; methods: string[]; parties: string[] }> {
+  const rows = check(await sb().from("ledger").select("category, method, party").order("created_at", { ascending: false }).limit(1000)) as Pick<LedgerRow, "category" | "method" | "party">[];
+  const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return { categories: uniq(rows.map((r) => r.category)), methods: uniq(rows.map((r) => r.method)), parties: uniq(rows.map((r) => r.party)) };
+}
+
+export async function listSalaries(): Promise<SalaryRow[]> {
+  return check(await sb().from("salaries").select("*")) as SalaryRow[];
+}
+
+export async function saveSalary(user_id: string, monthly_amount: number): Promise<void> {
+  check(await sb().from("salaries").upsert({ user_id, monthly_amount, updated_at: new Date().toISOString() }));
+}
+
+export async function listSalaryPayments(): Promise<SalaryPayment[]> {
+  return check(await sb().from("salary_payments").select("*").order("paid_on", { ascending: false }).limit(1000)) as SalaryPayment[];
+}
+
+export async function paySalary(user: string, bsYear: number, bsMonth: number, amount: number, paidOn: string, method: string, name: string): Promise<void> {
+  check(await sb().rpc("pay_salary", { p_user: user, p_bs_year: bsYear, p_bs_month: bsMonth, p_amount: amount, p_paid_on: paidOn, p_method: method, p_name: name }));
+}
+
+export async function listReminders(): Promise<PaymentReminder[]> {
+  return check(await sb().from("payment_reminders").select("*").order("due_date").limit(500)) as PaymentReminder[];
+}
+
+export type ReminderInput = Pick<PaymentReminder, "title" | "amount" | "party" | "category" | "project_id" | "due_date" | "repeat_monthly" | "note">;
+
+export async function addReminder(r: ReminderInput): Promise<void> {
+  check(await sb().from("payment_reminders").insert(r));
+}
+
+export async function saveReminder(id: string, r: Partial<ReminderInput>): Promise<void> {
+  check(await sb().from("payment_reminders").update(r).eq("id", id));
+}
+
+export async function deleteReminder(id: string): Promise<void> {
+  check(await sb().from("payment_reminders").delete().eq("id", id));
+}
+
+export async function payReminder(id: string, amount: number, paidOn: string, method: string): Promise<void> {
+  check(await sb().rpc("pay_reminder", { p_id: id, p_amount: amount, p_paid_on: paidOn, p_method: method }));
+}
+
+/** Members get their own claims (RLS); admins get everyone's. */
+export async function listClaims(from: string, to: string): Promise<Claim[]> {
+  return check(await sb().from("claims").select("*").gte("date", from).lte("date", to).order("date", { ascending: false }).order("created_at", { ascending: false })) as Claim[];
+}
+
+export async function pendingClaimCount(): Promise<number> {
+  const res = await sb().from("claims").select("id", { count: "exact", head: true }).eq("status", "submitted");
+  return res.error ? 0 : (res.count ?? 0);
+}
+
+export async function addClaim(c: Pick<Claim, "date" | "kind" | "amount" | "description" | "project_id">): Promise<Claim> {
+  const user_id = await uid();
+  return (check(await sb().from("claims").insert({ user_id, ...c }).select("*")) as Claim[])[0];
+}
+
+export async function saveClaim(id: string, patch: Partial<Claim>): Promise<void> {
+  check(await sb().from("claims").update(patch).eq("id", id));
+}
+
+export async function deleteClaim(id: string): Promise<void> {
+  const files = (check(await sb().from("files").select("path").eq("claim_id", id)) ?? []) as { path: string }[];
+  if (files.length) await sb().storage.from("files").remove(files.map((f) => f.path));
+  check(await sb().from("claims").delete().eq("id", id));
+}
+
+export async function myLunch(date: string): Promise<Claim | null> {
+  const me = await uid();
+  const rows = check(await sb().from("claims").select("*").eq("user_id", me).eq("kind", "lunch").eq("date", date).limit(1)) as Claim[];
+  return rows[0] ?? null;
+}
+
+export async function payClaims(ids: string[], paidOn: string, method: string, name: string): Promise<void> {
+  check(await sb().rpc("pay_claims", { p_ids: ids, p_paid_on: paidOn, p_method: method, p_name: name }));
 }
 
 // ---------------------------------------------------------------- export

@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Err, useIsAdmin, useProfile } from "@/components/AuthGate";
 import { Loading, useLoad } from "@/components/ui";
-import { createEvent, deleteEvent, listEvents, saveEvent, teamDirectory } from "@/lib/data";
-import { BS_MONTHS, BS_MONTHS_NP, bsLabel, bsMonthLength, fromBS, npDigits, toBS } from "@/lib/bs";
+import Link from "next/link";
+import { createEvent, deleteEvent, listEvents, listReminders, saveEvent, teamDirectory } from "@/lib/data";
+import { BS_MONTHS, BS_MONTHS_NP, bsLabel, bsMonthLength, fromBS, npDigits, salaryDay, toBS } from "@/lib/bs";
 import { addDays, iso, monthName, parse, pretty, today } from "@/lib/dates";
 import { tracked } from "@/lib/saving";
-import { categoryColor, eventNeeds, eventOn, timeLabel, type CalEvent, type Teammate } from "@/lib/types";
+import { categoryColor, eventNeeds, eventOn, npr, timeLabel, type CalEvent, type PaymentReminder, type Teammate } from "@/lib/types";
 
 type Mode = "bs" | "ad";
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -78,8 +79,8 @@ function Calendar({ initialMode, t }: { initialMode: Mode; t: string }) {
   const res = useLoad(async () => {
     const lo = from < t ? from : t;
     const hi = to > upTo ? to : upTo;
-    const [events, team] = await Promise.all([listEvents(lo, hi), teamDirectory()]);
-    return { events, team };
+    const [events, team, bills] = await Promise.all([listEvents(lo, hi), teamDirectory(), admin ? listReminders() : Promise.resolve([])]);
+    return { events: admin ? [...events, ...financeEvents(lo, hi, bills)] : events, team };
   }, [from, to, n]);
 
   function move(delta: number) {
@@ -103,8 +104,8 @@ function Calendar({ initialMode, t }: { initialMode: Mode; t: string }) {
   const team = res.data?.team ?? [];
   const events = onlyMine ? all.filter((e) => eventNeeds(e, me.id)) : all;
   const on = (d: string) => events.filter((e) => eventOn(e, d));
-  const upcoming = all.filter((e) => (e.end_date ?? e.date) >= t && e.date <= upTo && eventNeeds(e, me.id));
-  const categories = [...new Set(all.map((e) => e.category.trim()).filter(Boolean))].sort();
+  const upcoming = all.filter((e) => (e.end_date ?? e.date) >= t && e.date <= upTo && (eventNeeds(e, me.id) || e.finance));
+  const categories = [...new Set(all.filter((e) => !e.finance).map((e) => e.category.trim()).filter(Boolean))].sort();
 
   return (
     <div className="space-y-4">
@@ -178,7 +179,7 @@ function Calendar({ initialMode, t }: { initialMode: Mode; t: string }) {
         </section>
 
         <section className="card p-4">
-          <h2 className="h2 mb-3">You&apos;re needed at</h2>
+          <h2 className="h2 mb-3">You&apos;re needed at{admin && " · money due"}</h2>
           {!upcoming.length && <p className="text-sm text-muted">Nothing in the next 2 months.</p>}
           <ul className="space-y-2">
             {upcoming.map((e) => {
@@ -231,6 +232,18 @@ function EventCard({ e, team, meId, admin, categories, onChange }: {
 }) {
   const [editing, setEditing] = useState(false);
   const needed = eventNeeds(e, meId);
+  if (e.finance) {
+    return (
+      <div className="rounded-xl border border-line p-3 space-y-1" style={{ borderLeft: `4px solid ${categoryColor(e.category)}` }}>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="font-semibold">{e.title}</span>
+          <span className="text-xs text-muted">🔒 admins only</span>
+          <Link href="/finance" className="link text-sm ml-auto">Open Finance</Link>
+        </div>
+        {e.notes && <p className="text-sm text-muted whitespace-pre-wrap">{e.notes}</p>}
+      </div>
+    );
+  }
   if (editing) return <EventForm event={e} date={e.date} team={team} categories={categories} onDone={() => { setEditing(false); onChange(); }} />;
   return (
     <div className="rounded-xl border border-line p-3 space-y-1" style={{ borderLeft: `4px solid ${categoryColor(e.category)}` }}>
@@ -367,4 +380,42 @@ function EventForm({ event, date, team, categories, onDone }: {
       <Err msg={err} />
     </form>
   );
+}
+
+/** Salary day (BS 30 or last day), salary reminder (14th of each English month) and unpaid bills, as calendar items for admins. */
+function financeEvents(from: string, to: string, bills: PaymentReminder[]): CalEvent[] {
+  const out: CalEvent[] = [];
+  const mk = (id: string, date: string, title: string, notes: string): CalEvent => ({
+    id, title, category: "Finance", venue: "", date, end_date: null, start_time: null, end_time: null,
+    everyone: false, notes, created_at: "", event_people: [], finance: true,
+  });
+  // English 14th of each month in range
+  const start = new Date(from + "T00:00");
+  for (let d = new Date(start.getFullYear(), start.getMonth(), 14); ; d = new Date(d.getFullYear(), d.getMonth() + 1, 14)) {
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-14`;
+    if (iso > to) break;
+    if (iso >= from) {
+      const b = toBS(iso);
+      const pay = salaryDay(b.y, b.m);
+      const note = pay >= iso
+        ? `Salary day is ${bsLabel(pay)} (${pay}). Check Finance → Salaries.`
+        : `This month's salary day was ${bsLabel(pay)} (${pay}), before the 14th. Check Finance → Salaries that everyone was paid.`;
+      out.push(mk(`fin-rem-${iso}`, iso, "💰 Salary reminder", note));
+    }
+  }
+  // BS salary days
+  const a = toBS(from);
+  for (let y = a.y, m = a.m; ; ) {
+    const pay = salaryDay(y, m);
+    if (pay > to) break;
+    if (pay >= from) out.push(mk(`fin-pay-${y}-${m}`, pay, "💰 Salary day", `${BS_MONTHS[m - 1]} ${Math.min(30, bsMonthLength(y, m))}, ${y} BS`));
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+  }
+  for (const r of bills) {
+    if (!r.paid_on && r.due_date >= from && r.due_date <= to) {
+      out.push(mk(`fin-bill-${r.id}`, r.due_date, `🧾 ${r.title}`, [r.amount ? npr(r.amount) : "", r.party].filter(Boolean).join(" · ")));
+    }
+  }
+  return out;
 }

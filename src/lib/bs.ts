@@ -36,3 +36,8 @@ export function bsLabel(isoDate: string, nepali = false): string {
   const b = toBS(isoDate);
   return nepali ? `${npDigits(b.d)} ${BS_MONTHS_NP[b.m - 1]} ${npDigits(b.y)}` : `${b.d} ${BS_MONTHS[b.m - 1]} ${b.y}`;
 }
+
+/** Salary day: BS day 30, or the month's last day when it has only 29 days. Returns the AD date. */
+export function salaryDay(y: number, m: number): string {
+  return fromBS(y, m, Math.min(30, bsMonthLength(y, m)));
+}

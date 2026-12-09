@@ -14,11 +14,13 @@ const MEMBER_NAV = [
   { href: "/today", label: "My day", match: ["/today", "/day"] },
   { href: "/tasks", label: "Tasks", match: ["/tasks"] },
   { href: "/history", label: "My log", match: ["/history"] },
+  { href: "/expenses", label: "Expenses", match: ["/expenses"] },
   { href: "/calendar", label: "Calendar", match: ["/calendar"] },
   { href: "/issues", label: "Issues", match: ["/issues"] },
 ];
 const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", match: ["/admin"], exact: true },
+  { href: "/finance", label: "Finance", match: ["/finance"] },
   { href: "/admin/reports", label: "Reports", match: ["/admin/reports"] },
   { href: "/admin/team", label: "Team", match: ["/admin/team"] },
   { href: "/admin/projects", label: "Projects", match: ["/admin/projects"] },

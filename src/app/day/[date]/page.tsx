@@ -6,6 +6,7 @@ import { use, useState } from "react";
 import EntryCard from "@/components/EntryCard";
 import NewReplies from "@/components/NewReplies";
 import TaskRow from "@/components/TaskRow";
+import LunchTick from "@/components/LunchTick";
 import { Loading, useLoad } from "@/components/ui";
 import { createEntry, listComments, listEvents, listProjects, listTasks, myEntries, unreadNoticeCount } from "@/lib/data";
 import { useProfile } from "@/components/AuthGate";
@@ -113,6 +114,8 @@ function Day({ date, projects, initial, prev, events, unread, tasks, comments, r
           ))}
         </Link>
       )}
+
+      <LunchTick date={date} />
 
       <div className="flex items-center justify-between text-sm">
         <span>

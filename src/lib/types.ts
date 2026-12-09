@@ -123,6 +123,8 @@ export interface CalEvent {
   notes: string;
   created_at: string;
   event_people?: { user_id: string }[];
+  /** Set on finance reminders merged into the admin's calendar view (not stored as events). */
+  finance?: boolean;
 }
 
 export interface Teammate {
@@ -198,4 +200,80 @@ export interface Message {
   body: string;
   created_at: string;
   read_at: string | null;
+}
+
+export interface LedgerRow {
+  id: string;
+  date: string;
+  kind: "income" | "expense";
+  amount: number;
+  category: string;
+  project_id: string | null;
+  party: string;
+  method: string;
+  note: string;
+  source: "manual" | "salary" | "claims" | "reminder";
+  created_at: string;
+}
+
+export interface SalaryRow {
+  user_id: string;
+  monthly_amount: number;
+  note: string;
+}
+
+export interface SalaryPayment {
+  id: string;
+  user_id: string;
+  bs_year: number;
+  bs_month: number;
+  amount: number;
+  paid_on: string;
+  ledger_id: string | null;
+}
+
+export interface PaymentReminder {
+  id: string;
+  title: string;
+  amount: number | null;
+  party: string;
+  category: string;
+  project_id: string | null;
+  due_date: string;
+  repeat_monthly: boolean;
+  note: string;
+  paid_on: string | null;
+  ledger_id: string | null;
+  created_at: string;
+}
+
+export type ClaimStatus = "submitted" | "approved" | "rejected" | "paid";
+
+export interface Claim {
+  id: string;
+  user_id: string;
+  date: string;
+  kind: "lunch" | "expense";
+  amount: number;
+  description: string;
+  project_id: string | null;
+  status: ClaimStatus;
+  admin_note: string;
+  paid_on: string | null;
+  ledger_id: string | null;
+  created_at: string;
+}
+
+export const CLAIM_STATUS_LABEL: Record<ClaimStatus, string> = { submitted: "Waiting", approved: "Approved", rejected: "Rejected", paid: "Paid" };
+export const CLAIM_STATUS_COLOR: Record<ClaimStatus, string> = { submitted: "#ca8a04", approved: "#2563eb", rejected: "#dc2626", paid: "#16a34a" };
+
+/** NPR with Nepali-style grouping: 1,23,45,678.50 */
+export function npr(n: number | null | undefined): string {
+  const v = Number(n ?? 0);
+  const neg = v < 0;
+  const [int, dec] = Math.abs(v).toFixed(2).split(".");
+  const last3 = int.slice(-3);
+  const rest = int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  const s = (rest ? rest + "," : "") + last3 + (dec === "00" ? "" : "." + dec);
+  return `${neg ? "−" : ""}Rs ${s}`;
 }
