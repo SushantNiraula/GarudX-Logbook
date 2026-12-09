@@ -12,6 +12,12 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Run PostCSS/Tailwind inside the Next.js process instead of child processes that talk over
+  // loopback sockets: Hostinger's build sandbox refuses those (ECONNREFUSED 127.0.0.1).
+  // Keep Node 22 there; on Node 24.13.1+ Next.js falls back to child processes.
+  experimental: {
+    turbopackPluginRuntimeStrategy: "workerThreads",
+  },
   poweredByHeader: false,
   async headers() {
     return [
