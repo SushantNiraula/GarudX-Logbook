@@ -6,6 +6,8 @@ import AdminOnly from "@/components/AdminOnly";
 import { Loading, useLoad } from "@/components/ui";
 import { allEntries, listComments, listIssues, listProfiles, listProjects, listTasks } from "@/lib/data";
 import NewReplies from "@/components/NewReplies";
+import { AlertList } from "@/components/AdminAlerts";
+import { useAdminAlerts } from "@/lib/alerts";
 import { isOverdue } from "@/components/TaskRow";
 import { bsLabel } from "@/lib/bs";
 import { addDays, pretty, short, today } from "@/lib/dates";
@@ -24,6 +26,7 @@ const h = (n: number) => (Math.round(n * 10) / 10).toString();
 const sumH = (list: Entry[]) => list.reduce((s, e) => s + (Number(e.hours) || 0), 0);
 
 function Dashboard() {
+  const alerts = useAdminAlerts(true);
   const [date, setDate] = useState(today());
   const [member, setMember] = useState("");
   const [project, setProject] = useState("");
@@ -76,6 +79,11 @@ function Dashboard() {
         <input type="date" className="field !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         <button className="btn-ghost" onClick={() => setDate(addDays(date, 1))}>→</button>
       </header>
+
+      <section className="card p-4 border-2 border-accent">
+        <h2 className="h2 mb-2">Today&apos;s priorities</h2>
+        {alerts ? <AlertList alerts={alerts} /> : <p className="text-sm text-muted">Checking…</p>}
+      </section>
 
       <NewReplies />
 

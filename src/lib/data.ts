@@ -3,6 +3,11 @@
 import { sb, uid } from "./supabase";
 import type { CalEvent, Claim, Comment, Entry, FileRow, Invite, Issue, LedgerRow, Message, Notice, PaymentReminder, Profile, Project, SalaryPayment, SalaryRow, Task, Teammate } from "./types";
 
+/** Tell the admin reminder bar to refresh after money or task changes. */
+function changed() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("alerts-changed"));
+}
+
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
   return res.data;
@@ -308,6 +313,7 @@ export async function saveTask(id: string, patch: Partial<Task>): Promise<void> 
   const clean = { ...patch } as Record<string, unknown>;
   delete clean.projects;
   check(await sb().from("tasks").update(clean).eq("id", id));
+  changed();
 }
 
 export async function deleteTask(id: string): Promise<void> {
@@ -412,6 +418,7 @@ export async function listSalaries(): Promise<SalaryRow[]> {
 
 export async function saveSalary(user_id: string, monthly_amount: number): Promise<void> {
   check(await sb().from("salaries").upsert({ user_id, monthly_amount, updated_at: new Date().toISOString() }));
+  changed();
 }
 
 export async function listSalaryPayments(): Promise<SalaryPayment[]> {
@@ -420,6 +427,7 @@ export async function listSalaryPayments(): Promise<SalaryPayment[]> {
 
 export async function paySalary(user: string, bsYear: number, bsMonth: number, amount: number, paidOn: string, method: string, name: string): Promise<void> {
   check(await sb().rpc("pay_salary", { p_user: user, p_bs_year: bsYear, p_bs_month: bsMonth, p_amount: amount, p_paid_on: paidOn, p_method: method, p_name: name }));
+  changed();
 }
 
 export async function listReminders(): Promise<PaymentReminder[]> {
@@ -430,6 +438,7 @@ export type ReminderInput = Pick<PaymentReminder, "title" | "amount" | "party" |
 
 export async function addReminder(r: ReminderInput): Promise<void> {
   check(await sb().from("payment_reminders").insert(r));
+  changed();
 }
 
 export async function saveReminder(id: string, r: Partial<ReminderInput>): Promise<void> {
@@ -442,6 +451,7 @@ export async function deleteReminder(id: string): Promise<void> {
 
 export async function payReminder(id: string, amount: number, paidOn: string, method: string): Promise<void> {
   check(await sb().rpc("pay_reminder", { p_id: id, p_amount: amount, p_paid_on: paidOn, p_method: method }));
+  changed();
 }
 
 /** Members get their own claims (RLS); admins get everyone's. */
@@ -461,6 +471,7 @@ export async function addClaim(c: Pick<Claim, "date" | "kind" | "amount" | "desc
 
 export async function saveClaim(id: string, patch: Partial<Claim>): Promise<void> {
   check(await sb().from("claims").update(patch).eq("id", id));
+  changed();
 }
 
 export async function deleteClaim(id: string): Promise<void> {
@@ -477,6 +488,7 @@ export async function myLunch(date: string): Promise<Claim | null> {
 
 export async function payClaims(ids: string[], paidOn: string, method: string, name: string): Promise<void> {
   check(await sb().rpc("pay_claims", { p_ids: ids, p_paid_on: paidOn, p_method: method, p_name: name }));
+  changed();
 }
 
 // ---------------------------------------------------------------- export
